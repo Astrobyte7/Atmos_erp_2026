@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Leave register{% endblock %}
+{% block crumb %}<a href="{{ url_for('hr.index') }}">HR</a> <span class="sep">/</span> Leave{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">People</div>
+    <h1>Leave register</h1>
+    <p>Applications with their approval status and the manager who decided them.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('hr.export_leaves') }}">{{ m.icon('download') }} CSV</a>
+    <button class="btn btn-primary" onclick="openModal('leave-modal')">{{ m.icon('plus') }} Apply for leave</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Applications', leaves|length, 'Matching filters') }}
+  {{ m.kpi('Pending', leaves|selectattr('status','equalto','Pending')|list|length, 'Awaiting a decision', 'a') }}
+  {{ m.kpi('Approved', leaves|selectattr('status','equalto','Approved')|list|length, 'Sanctioned', 'g') }}
+  {{ m.kpi('Rejected', leaves|selectattr('status','equalto','Rejected')|list|length, 'Declined', 'r') }}
+  {{ m.kpi('Days applied', leaves|sum(attribute='days')|round(1), 'Across all listed applications', 'v') }}
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Status</label>
+      <select name="status">
+        <option value="">All statuses</option>
+        {% for s in ['Pending','Approved','Rejected'] %}<option value="{{ s }}" {{ 'selected' if f.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('hr.leaves') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Applications <span class="sub">(<span id="row-count">{{ leaves|length }}</span> shown)</span></h3>
+    <span class="sub">Most recent first</span>
+  </div>
+  <div class="card-body tight">
+    {% if leaves %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th class="sortable">Employee</th><th class="sortable">Type</th><th class="sortable">From</th><th>To</th>
+              <th class="num sortable">Days</th><th>Reason</th><th class="sortable">Applied</th>
+              <th class="sortable">Status</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for l in leaves %}
+          <tr>
+            <td class="strong">{{ l.user.full_name if l.user }}<span class="sub">{{ l.user.department if l.user }}</span></td>
+            <td>{{ l.leave_type }}</td>
+            <td class="num-mono">{{ l.from_date|date }}</td>
+            <td class="num-mono">{{ l.to_date|date }}</td>
+            <td class="num num-mono">{{ l.days }}</td>
+            <td class="sub" style="max-width:260px">{{ l.reason }}</td>
+            <td class="num-mono">{{ l.applied_on.strftime('%d %b %y') if l.applied_on }}</td>
+            <td>{{ m.badge(l.status) }}</td>
+            <td class="row-actions">
+              {% if l.status == 'Pending' and current_user.role in ['admin','manager'] %}
+                <form method="post" action="{{ url_for('hr.decide_leave', lid=l.id, decision='approve') }}" style="display:inline">
+                  <button class="btn btn-sm btn-green" type="submit" title="Approve">{{ m.icon('check') }}</button>
+                </form>
+                <form method="post" action="{{ url_for('hr.decide_leave', lid=l.id, decision='reject') }}" style="display:inline">
+                  <button class="btn btn-sm btn-danger" type="submit" title="Reject">{{ m.icon('x') }}</button>
+                </form>
+              {% else %}<span class="sub">—</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No applications', 'Nothing matches this filter.', 'Apply for leave', "openModal('leave-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('leave-modal', 'Leave application', 'Apply for leave', 'Edit application') }}
+  <form method="post" action="{{ url_for('hr.save_leave') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        {% if current_user.is_admin %}
+        <div class="field full">
+          <label>Employee</label>
+          <select name="user_id">
+            <option value="">Myself</option>
+            {% for u in users %}<option value="{{ u.id }}">{{ u.full_name }} — {{ u.department }}</option>{% endfor %}
+          </select>
+        </div>
+        {% endif %}
+        <div class="field full">
+          <label>Leave type</label>
+          <select name="leave_type">{% for t in leave_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select>
+        </div>
+        <div class="field"><label>From</label><input type="date" name="from_date" required></div>
+        <div class="field"><label>To</label><input type="date" name="to_date" required></div>
+        <div class="field full"><label>Reason</label><textarea name="reason" rows="2" required></textarea></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('leave-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Submit application</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

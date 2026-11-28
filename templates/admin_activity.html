@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Activity log{% endblock %}
+{% block crumb %}Administration <span class="sep">/</span> Activity log{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Administration</div>
+    <h1>Activity log</h1>
+    <p>An audit trail of who changed what, across every module. Most recent 400 entries.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('admin.users') }}">{{ m.icon('user-check') }} Users</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.export_activity') }}">{{ m.icon('download') }} CSV</a>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Module</label>
+      <select name="module">
+        <option value="">All modules</option>
+        {% for mo in modules %}<option value="{{ mo }}" {{ 'selected' if f.get('module') == mo }}>{{ mo }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field grow">
+      <label>User</label>
+      <select name="user">
+        <option value="">All users</option>
+        {% for u in usernames %}<option value="{{ u }}" {{ 'selected' if f.get('user') == u }}>{{ u }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('admin.activity') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Entries <span class="sub">(<span id="row-count">{{ logs|length }}</span> shown)</span></h3>
+    <span class="sub">Newest first</span>
+  </div>
+  <div class="card-body tight">
+    {% if logs %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th class="sortable">Timestamp</th><th class="sortable">User</th><th class="sortable">Module</th><th>Action</th><th>IP address</th></tr></thead>
+        <tbody>
+          {% for a in logs %}
+          <tr>
+            <td class="num-mono">{{ a.created_at.strftime('%d %b %y  %H:%M:%S') if a.created_at }}</td>
+            <td class="strong">{{ a.username }}</td>
+            <td><span class="badge b-grey">{{ a.module }}</span></td>
+            <td>{{ a.action }}</td>
+            <td class="num-mono sub">{{ a.ip_address or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No activity', 'Nothing matches these filters yet.') }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

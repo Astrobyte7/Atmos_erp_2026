@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Stock ledger{% endblock %}
+{% block crumb %}<a href="{{ url_for('store.index') }}">Stores</a> <span class="sep">/</span> Transactions{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Goods movement</div>
+    <h1>Stock ledger</h1>
+    <p>Every receipt and issue, with the job each consumption was booked against.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('store.index') }}">{{ m.icon('package') }} Item master</a>
+    <a class="btn" href="{{ url_for('store.export_moves', **f) }}">{{ m.icon('download') }} CSV</a>
+    <a class="btn" href="{{ url_for('reports.pdf', key='stock_ledger') }}">{{ m.icon('printer') }} PDF</a>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Entries', moves|length, 'In selected range') }}
+  {{ m.kpi('Quantity received', in_qty, 'Goods inward in this range', 'g') }}
+  {{ m.kpi('Quantity issued', out_qty, 'Consumed on jobs', 'a') }}
+  {{ m.kpi('Net movement', (in_qty - out_qty)|round(2), 'Inward less issues', 't') }}
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field">
+      <label>Movement</label>
+      <select name="move_type">
+        <option value="">Both</option>
+        <option value="IN" {{ 'selected' if f.get('move_type') == 'IN' }}>IN — receipts</option>
+        <option value="OUT" {{ 'selected' if f.get('move_type') == 'OUT' }}>OUT — issues</option>
+      </select>
+    </div>
+    <div class="field grow">
+      <label>Job</label>
+      <select name="project_id">
+        <option value="">All jobs</option>
+        {% for p in projects %}
+          <option value="{{ p.id }}" {{ 'selected' if f.get('project_id')|string == p.id|string }}>{{ p.job_no }} — {{ p.client_name[:40] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field"><label>From</label><input type="date" name="from" value="{{ f.get('from','') }}"></div>
+    <div class="field"><label>To</label><input type="date" name="to" value="{{ f.get('to','') }}"></div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('store.transactions') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Transactions <span class="sub">(<span id="row-count">{{ moves|length }}</span> shown)</span></h3>
+    <span class="sub">Newest first</span>
+  </div>
+  <div class="card-body tight">
+    {% if moves %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr>
+            <th class="sortable">Date</th><th class="sortable">Type</th><th class="sortable">Item</th>
+            <th class="num sortable">Qty</th><th>Reference</th>
+            <th>Job</th><th>Handled by</th><th>Remarks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for mv in moves %}
+          <tr>
+            <td class="num-mono">{{ mv.move_date|date }}</td>
+            <td><span class="badge {{ 'b-green' if mv.move_type == 'IN' else 'b-amber' }}">{{ mv.move_type }}</span></td>
+            <td class="strong">{{ mv.item.name if mv.item else '—' }}<span class="sub">{{ mv.item.item_code if mv.item }}</span></td>
+            <td class="num num-mono">{{ mv.quantity }} <span class="sub">{{ mv.item.uom if mv.item }}</span></td>
+            <td class="num-mono">{{ mv.ref_no or '—' }}</td>
+            <td>{% if mv.project %}<a class="tag plain" href="{{ url_for('projects.detail', pid=mv.project_id) }}">{{ mv.project.job_no }}</a>{% else %}<span class="sub">General</span>{% endif %}</td>
+            <td>{{ mv.user.full_name if mv.user else '—' }}</td>
+            <td class="sub">{{ (mv.remarks or '')[:40] }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No transactions', 'Nothing was received or issued in this range.') }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,177 @@
+{% import "macros.html" as m %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Dashboard{% endblock %} · ATMOS ERP</title>
+  <meta name="description" content="Enterprise resource planning for Atmos Power Pvt Ltd - CBG, biogas upgradation and PSA gas plant EPC.">
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.jpeg') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/atmos.css') }}">
+  <meta name="theme-color" content="#11263F">
+</head>
+<body>
+<div class="shell">
+
+  <!-- ============ Navigation rail ============ -->
+  <aside class="rail">
+    <div class="rail-brand">
+      <img src="{{ url_for('static', filename='img/logo.jpeg') }}" alt="Atmos Power">
+      <div class="t">
+        <b>ATMOS ERP</b>
+        <span>Committed to the Environment</span>
+      </div>
+    </div>
+
+    <nav class="rail-scroll">
+      {% for group, items in nav %}
+        {% if group != 'Administration' or current_user.is_admin %}
+        <div class="nav-group">
+          <div class="nav-label">{{ group }}</div>
+          {% for endpoint, label, ic, code in items %}
+            <a class="nav-item {{ 'on' if active_nav == endpoint }}" href="{{ url_for(endpoint) }}">
+              <span class="nav-code">{{ code }}</span>
+              {{ m.icon(ic) }}
+              <span>{{ label }}</span>
+            </a>
+          {% endfor %}
+        </div>
+        {% endif %}
+      {% endfor %}
+    </nav>
+
+    <div class="rail-foot">
+      <span><span class="dot"></span>SYSTEM ONLINE</span>
+      <span>FY {{ settings.get('financial_year', '') }}</span>
+    </div>
+  </aside>
+
+  <!-- ============ Main ============ -->
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-toggle" onclick="toggleRail()" aria-label="Menu">{{ m.icon('menu') }}</button>
+
+      <div class="crumbs">
+        <b>{{ settings.get('company_name', 'Atmos Power Pvt Ltd') }}</b>
+        <span class="sep">/</span>{% block crumb %}Dashboard{% endblock %}
+      </div>
+
+      <div class="top-search" onclick="openCmdk()" role="button" tabindex="0"
+           title="Search everything (Ctrl+K)">
+        {{ m.icon('search') }}
+        <input type="search" placeholder="Search jobs, stock, people…" readonly
+               aria-label="Search everything" style="cursor:pointer">
+        <span class="kbd">Ctrl K</span>
+      </div>
+
+      <div style="position:relative">
+        <button class="icon-btn" id="bell" onclick="togglePop('notif-pop', event)" aria-label="Notifications">
+          {{ m.icon('bell') }}
+          {% if unread %}<span class="pip">{{ unread }}</span>{% endif %}
+        </button>
+        <div class="pop" id="notif-pop">
+          <div class="pop-head">
+            <span>Notifications</span>
+            {% if unread %}<button class="btn btn-sm" onclick="markRead()">Mark all read</button>{% endif %}
+          </div>
+          {% for a in alerts %}
+            <a class="pop-item" href="{{ a.link or '#' }}">
+              <span class="lvl {{ a.level }}"></span>
+              <span>{{ a.message }}<time>{{ a.created_at.strftime('%d %b, %H:%M') if a.created_at }}</time></span>
+            </a>
+          {% else %}
+            <div class="pop-item"><span>Nothing new. You are all caught up.</span></div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div style="position:relative">
+        <div class="user-chip" onclick="togglePop('user-pop', event)" tabindex="0" role="button">
+          <span class="avatar">{{ current_user.initials }}</span>
+          <span class="who">
+            <b>{{ current_user.full_name }}</b>
+            <span>{{ current_user.role }}</span>
+          </span>
+        </div>
+        <div class="pop" id="user-pop" style="width:240px">
+          <div class="pop-head">
+            <span>{{ current_user.emp_code or current_user.username }}</span>
+            <span>{{ current_user.department or '' }}</span>
+          </div>
+          <div class="pop-menu">
+            <a href="{{ url_for('auth.profile') }}">{{ m.icon('user') }} My profile</a>
+            {% if current_user.is_admin %}
+              <a href="{{ url_for('admin.users') }}">{{ m.icon('user-check') }} User management</a>
+              <a href="{{ url_for('admin.settings_view') }}">{{ m.icon('settings') }} Company settings</a>
+            {% endif %}
+            <a href="{{ settings.get('company_website', 'https://www.atmospower.in/') }}" target="_blank" rel="noopener">
+              {{ m.icon('external-link') }} atmospower.in
+            </a>
+            <a class="danger" href="{{ url_for('auth.logout') }}">{{ m.icon('log-out') }} Sign out</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+<!-- ============ Flash ============ -->
+<div class="flash-stack">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in messages %}
+      <div class="flash {{ cat }}">
+        {{ m.icon('check-circle' if cat == 'success' else ('alert-triangle' if cat in ['danger','warning'] else 'info')) }}
+        <span>{{ msg }}</span>
+        <button onclick="this.parentNode.remove()" aria-label="Dismiss">{{ m.icon('x') }}</button>
+      </div>
+    {% endfor %}
+  {% endwith %}
+</div>
+
+{% block modals %}{% endblock %}
+
+<!-- ============ Command palette ============ -->
+<div class="cmdk-bg" id="cmdk" role="dialog" aria-label="Search everything">
+  <div class="cmdk">
+    <div class="cmdk-input">
+      {{ m.icon('search') }}
+      <input type="search" id="cmdk-q" placeholder="Search jobs, stock, sites, people — or jump to a module…"
+             autocomplete="off" spellcheck="false">
+      <span class="kbd">ESC</span>
+    </div>
+    <div class="cmdk-list" id="cmdk-list"></div>
+    <div class="cmdk-foot">
+      <span><b>↑</b><b>↓</b> navigate</span>
+      <span><b>↵</b> open</span>
+      <span><b>esc</b> close</span>
+      <span style="margin-left:auto"><b>Ctrl</b><b>K</b> anywhere</span>
+    </div>
+  </div>
+</div>
+
+<button class="to-top" id="to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})"
+        aria-label="Back to top">{{ m.icon('arrow-right') }}</button>
+
+<script>
+  // Modules the palette can jump to, built from the live nav so it never drifts.
+  window.ATMOS_NAV = [
+    {% for group, items in nav %}{% if group != 'Administration' or current_user.is_admin %}
+      {% for endpoint, label, ic, code in items %}
+        { label: {{ label|tojson }}, group: {{ group|tojson }},
+          code: {{ code|tojson }}, url: {{ url_for(endpoint)|tojson }} },
+      {% endfor %}
+    {% endif %}{% endfor %}
+  ];
+</script>
+<script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+<script src="{{ url_for('static', filename='js/atmos.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

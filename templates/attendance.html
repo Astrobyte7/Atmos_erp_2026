@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Attendance{% endblock %}
+{% block crumb %}<a href="{{ url_for('hr.index') }}">HR</a> <span class="sep">/</span> Attendance{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">People</div>
+    <h1>Mark attendance</h1>
+    <p>
+      Set the status for each employee for <b>{{ day|date('%A, %d %B %Y') }}</b>.
+      Any past date can be marked or corrected — saving again overwrites that day.
+    </p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('hr.register', year=day.year, month=day.month) }}">
+      {{ m.icon('calendar') }} Monthly register
+    </a>
+    <a class="btn" href="{{ url_for('hr.export_attendance') }}">{{ m.icon('download') }} CSV</a>
+    <a class="btn" href="{{ url_for('reports.pdf', key='attendance') }}">{{ m.icon('printer') }} PDF</a>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Marked', day_summary.marked, 'Of ' ~ users|length ~ ' employees', '' if day_summary.pending else 'g') }}
+  {{ m.kpi('Not yet marked', day_summary.pending, 'Still blank for this day', 'a' if day_summary.pending else 'g') }}
+  {{ m.kpi('Present', day_summary.present, 'Avg <b>' ~ day_summary.avg_hours ~ ' h</b> over ' ~ day_summary.timed ~ ' timed', 'g') }}
+  {{ m.kpi('On site duty', day_summary.site, 'Away from the works', 't') }}
+  {{ m.kpi('On leave', day_summary.leave, 'Approved absence', 'v') }}
+  {{ m.kpi('Absent', day_summary.absent, 'Marked absent', 'r' if day_summary.absent else 'g') }}
+</div>
+
+<div class="toolbar">
+  <form method="get">
+    <a class="btn btn-sm btn-icon" href="{{ url_for('hr.attendance', date=prev_day) }}" title="Previous day">
+      {{ m.icon('chevron-left') }}
+    </a>
+    <div class="field">
+      <label>Attendance date</label>
+      <input type="date" name="date" value="{{ day|date('%Y-%m-%d') }}" max="{{ today|date('%Y-%m-%d') }}">
+    </div>
+    <a class="btn btn-sm btn-icon" href="{{ url_for('hr.attendance', date=next_day) }}" title="Next day">
+      {{ m.icon('chevron-right') }}
+    </a>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('calendar') }} Load day</button>
+    <a class="btn btn-sm" href="{{ url_for('hr.attendance') }}">Today</a>
+    <span class="sub" style="margin-left:auto">
+      {% if marked_by and marked_by.marker %}
+        Last saved by {{ marked_by.marker.full_name }}{% if marked_by.marked_at %} on {{ marked_by.marked_at.strftime('%d %b %y at %H:%M') }}{% endif %}
+      {% elif day_summary.marked %}Saved{% else %}Not marked yet{% endif %}
+    </span>
+  </form>
+</div>
+
+{% if is_future %}
+<div class="card" style="margin-bottom:16px;border-left:3px solid var(--amber)">
+  <div class="card-body" style="display:flex;gap:12px;align-items:center">
+    <span style="color:var(--amber)">{{ m.icon('alert-triangle') }}</span>
+    <p style="margin:0;font-size:13px">
+      This is a future date. Attendance can only be marked up to today —
+      <a href="{{ url_for('hr.attendance') }}">jump back to today</a>.
+    </p>
+  </div>
+</div>
+{% endif %}
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head">
+    <h3>Recent days</h3>
+    <span class="sub">Green means every employee has a mark for that day</span>
+  </div>
+  <div class="card-body">
+    <div class="day-strip">
+      {% for r in recent %}
+      <a class="day-chip {{ 'done' if r.complete else ('part' if r.marked else 'none') }} {{ 'on' if r.date == day }}"
+         href="{{ url_for('hr.attendance', date=r.date.isoformat()) }}">
+        <span class="dow">{{ r.date.strftime('%a') }}</span>
+        <span class="num">{{ r.date.day }}</span>
+        <span class="mon">{{ r.date.strftime('%b') }}</span>
+        <span class="cnt">{{ r.marked }}/{{ users|length }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<form method="post" action="{{ url_for('hr.attendance') }}">
+  <input type="hidden" name="att_date" value="{{ day|date('%Y-%m-%d') }}">
+  <div class="card">
+    <div class="card-head">
+      <h3>Muster roll <span class="sub">({{ users|length }} employees)</span></h3>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-sm" type="button" onclick="markAll('Present')">All present</button>
+        <button class="btn btn-sm" type="button" onclick="markAll('Week Off')">All week off</button>
+        <button class="btn btn-sm" type="button" onclick="fillShift()">Fill 09:00 – 18:00</button>
+        <button class="btn btn-sm" type="button" onclick="markAll('')">Clear all</button>
+        {% if not is_future %}
+        <button class="btn btn-sm btn-primary" type="submit">{{ m.icon('check') }} Save attendance</button>
+        {% endif %}
+      </div>
+    </div>
+    <div class="card-body tight">
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr><th>Emp code</th><th>Employee</th><th>Department</th>
+                <th style="width:170px">Status</th>
+                <th style="width:110px">In time</th><th style="width:110px">Out time</th>
+                <th style="width:66px" class="num">Hours</th>
+                <th style="width:190px">Note</th><th>Work location</th></tr>
+          </thead>
+          <tbody>
+            {% for u in users %}
+            {% set a = records.get(u.id) %}
+            <tr>
+              <td><span class="tag plain">{{ u.emp_code or '—' }}</span></td>
+              <td class="strong">
+                <span style="display:inline-flex;align-items:center;gap:8px">
+                  <span class="avatar" style="width:24px;height:24px;font-size:9.5px">{{ u.initials }}</span>
+                  {{ u.full_name }}
+                </span>
+              </td>
+              <td>{{ u.department or '—' }}</td>
+              <td>
+                <select name="status_{{ u.id }}" class="att-status">
+                  <option value="">— not marked —</option>
+                  {% for s in att_status %}
+                    <option value="{{ s }}" {{ 'selected' if a and a.status == s }}>{{ s }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td>
+                <input type="time" name="in_{{ u.id }}" class="mono-in att-in"
+                       value="{{ a.in_time or '' if a else '' }}" style="height:30px">
+              </td>
+              <td>
+                <input type="time" name="out_{{ u.id }}" class="mono-in att-out"
+                       value="{{ a.out_time or '' if a else '' }}" style="height:30px">
+              </td>
+              <td class="num num-mono att-hrs">{{ a.hours_worked if a and a.hours_worked is not none else '—' }}</td>
+              <td>
+                <input type="text" name="note_{{ u.id }}" value="{{ (a.remarks or '') if a else '' }}"
+                       placeholder="Optional" style="height:30px;font-size:12.4px">
+              </td>
+              <td class="sub">{{ a.work_location if a else '—' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card-foot">
+      <span class="sub">Leaving a row blank clears any existing mark for that person on this date.</span>
+      {% if not is_future %}
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save attendance</button>
+      {% endif %}
+    </div>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function markAll(status) {
+    document.querySelectorAll('.att-status').forEach(function (s) { s.value = status; });
+    recalc();
+  }
+
+  // Fill the standard shift for everyone marked present, leaving others blank.
+  function fillShift() {
+    document.querySelectorAll('tbody tr').forEach(function (tr) {
+      var st = tr.querySelector('.att-status');
+      var i = tr.querySelector('.att-in'), o = tr.querySelector('.att-out');
+      if (!st || !i || !o) return;
+      if (st.value === 'Present' || st.value === 'Site Duty') { i.value = '09:00'; o.value = '18:00'; }
+      else if (st.value === 'Half Day') { i.value = '09:00'; o.value = '13:30'; }
+      else { i.value = ''; o.value = ''; }
+    });
+    recalc();
+  }
+
+  // Live hours, so the person marking sees the total before saving.
+  function recalc() {
+    document.querySelectorAll('tbody tr').forEach(function (tr) {
+      var i = tr.querySelector('.att-in'), o = tr.querySelector('.att-out');
+      var cell = tr.querySelector('.att-hrs');
+      if (!i || !o || !cell) return;
+      if (!i.value || !o.value) { cell.textContent = '—'; return; }
+      var a = i.value.split(':'), b = o.value.split(':');
+      var mins = (+b[0] * 60 + +b[1]) - (+a[0] * 60 + +a[1]);
+      if (mins <= 0) mins += 1440;
+      cell.textContent = (mins / 60).toFixed(1);
+    });
+  }
+
+  document.addEventListener('input', function (e) {
+    if (e.target.classList.contains('att-in') || e.target.classList.contains('att-out')) recalc();
+  });
+  recalc();
+</script>
+{% endblock %}

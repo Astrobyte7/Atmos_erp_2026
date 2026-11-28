@@ -1,0 +1,92 @@
+{% import "macros.html" as m %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · ATMOS ERP</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.jpeg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/atmos.css') }}">
+</head>
+<body>
+<div class="login-shell">
+
+  <section class="login-art">
+    <div class="login-brand">
+      <img src="{{ url_for('static', filename='img/logo.jpeg') }}" alt="Atmos Power Pvt Ltd">
+      <div>
+        <strong>ATMOS POWER</strong>
+        <span>Committed to the Environment</span>
+      </div>
+    </div>
+
+    <figure class="login-render">
+      <img src="{{ url_for('static', filename='img/biogas-plant.png') }}"
+           alt="Compressed biogas plant - digester, upgradation skid and fertilizer packaging area">
+      <figcaption>Typical 3 TPD compressed biogas plant &mdash; digester, two-stage upgradation skid, fertilizer packaging</figcaption>
+    </figure>
+
+    <div class="login-headline">
+      <h1>Every job, every skid, every site &mdash; <em>on one panel.</em></h1>
+      <p>
+        Atmos Power is a leader in adsorption technology with expertise in making Gas
+        Dehydration, Separation and Upgradation systems for Biogas, Syngas, Landfill Gas,
+        Producer Gas, Natural Gas, Oxygen, Nitrogen, Hydrogen, Methanol, and any other
+        organic solvents. Along with expertise in Biogas Upgradation, AtmosPower also
+        provides Turnkey Solutions for setting up Compressed Biogas Plants Across India.
+      </p>
+    </div>
+
+    <div class="login-metrics">
+      <div class="login-metric"><span class="n">18</span><span class="l">Live jobs</span></div>
+      <div class="login-metric"><span class="n">4</span><span class="l">Product lines</span></div>
+      <div class="login-metric"><span class="n">17</span><span class="l">Modules</span></div>
+      <div class="login-metric"><span class="n">7</span><span class="l">States covered</span></div>
+    </div>
+  </section>
+
+  <section class="login-panel">
+    <div class="login-box">
+      <h2>Sign in</h2>
+      <p class="lede">Use the login ID issued to you by the ERP administrator.</p>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+          <div class="flash {{ cat }}" style="position:static;margin-bottom:14px;box-shadow:none">
+            {{ m.icon('alert-triangle' if cat in ['danger','warning'] else 'info') }}
+            <span>{{ msg }}</span>
+          </div>
+        {% endfor %}
+      {% endwith %}
+
+      <form method="post" autocomplete="on">
+        <div class="field" style="margin-bottom:14px">
+          <label for="username">Login ID</label>
+          <input id="username" name="username" type="text" value="{{ username }}"
+                 placeholder="Admin" required autofocus autocomplete="username">
+        </div>
+        <div class="field" style="margin-bottom:20px">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password"
+                 placeholder="••••••••" required autocomplete="current-password">
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;height:38px;justify-content:center">
+          {{ m.icon('key') }} Sign in to ATMOS ERP
+        </button>
+      </form>
+
+      <div class="login-hint">
+        <strong>Demo access</strong><br>
+        Administrator &mdash; <code>Admin</code> / <code>Atmos@123</code><br>
+        Employee &mdash; <code>mlakhani</code> / <code>Emp@123</code>
+      </div>
+
+      <div class="login-foot">
+        Atmos Power Pvt Ltd · GIDC Vatva, Ahmedabad ·
+        <a href="https://www.atmospower.in/" target="_blank" rel="noopener">atmospower.in</a>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

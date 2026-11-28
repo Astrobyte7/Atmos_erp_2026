@@ -1,0 +1,52 @@
+{% import "macros.html" as m %}
+{{ m.modal_start('asset-modal', 'Asset', 'Add an asset', 'Edit asset', 'wide') }}
+  <form method="post" action="{{ url_for('assets.save') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-sect">Identification</div>
+        <div class="field"><label>Asset code</label><input type="text" name="asset_code" class="mono-in" required placeholder="AP-EQ-025"></div>
+        <div class="field"><label>Category</label><input type="text" name="category" placeholder="Welding / Testing / Vehicle"></div>
+        <div class="field full"><label>Asset name</label><input type="text" name="name" required placeholder="Helium leak detector"></div>
+        <div class="field"><label>Make &amp; model</label><input type="text" name="make_model"></div>
+        <div class="field"><label>Serial number</label><input type="text" name="serial_no" class="mono-in"></div>
+
+        <div class="form-sect">Purchase &amp; warranty</div>
+        <div class="field"><label>Purchase date</label><input type="date" name="purchase_date"></div>
+        <div class="field"><label>Useful life (years)</label><input type="number" name="useful_life" value="10" class="mono-in"></div>
+        <div class="field"><label>Warranty upto</label><input type="date" name="warranty_upto"></div>
+
+        <div class="form-sect">Custody &amp; condition</div>
+        <div class="field"><label>Location</label><input type="text" name="location" placeholder="Works / site name"></div>
+        <div class="field">
+          <label>Custodian</label>
+          <select name="assigned_to">
+            <option value="">Unassigned</option>
+            {% for u in users %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Deployed on job</label>
+          <select name="project_id">
+            <option value="">Works / general</option>
+            {% for p in projects %}<option value="{{ p.id }}">{{ p.job_no }} — {{ p.client_name[:40] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">{% for s in statuses %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Condition</label>
+          <select name="condition">{% for c in conditions %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+        </div>
+        <div class="field"><label>Next service due</label><input type="date" name="next_service"></div>
+        <div class="field full"><label>Remarks</label><input type="text" name="remarks"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('asset-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save asset</button>
+    </div>
+  </form>
+{{ m.modal_end() }}

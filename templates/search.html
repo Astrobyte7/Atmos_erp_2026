@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Search{% endblock %}
+{% block crumb %}Search{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Everything, one box</div>
+    <h1>{% if term %}Results for &ldquo;{{ term }}&rdquo;{% else %}Search{% endif %}</h1>
+    <p>
+      {% if term %}{{ total }} match{{ '' if total == 1 else 'es' }} across jobs, stock, sites,
+        equipment, people and the commercial registers.
+      {% else %}Search job numbers, clients, item codes, vehicle numbers, people, vendors and more.
+      {% endif %}
+    </p>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" action="{{ url_for('search.index') }}">
+    <div class="field grow">
+      <label>Search everything</label>
+      <input type="search" name="q" value="{{ term }}" autofocus
+             placeholder="1433, membrane, GJ 01, Kadi, Deep Pandya…">
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('search') }} Search</button>
+  </form>
+</div>
+
+{% if groups %}
+  {% for g in groups %}
+  <div class="sr-group">
+    <div class="sr-head">
+      {{ m.icon(g.icon) }} {{ g.label }} <span class="n">{{ g.hits|length }}</span>
+    </div>
+    {% for h in g.hits %}
+    <a class="sr-hit" href="{{ h.url }}">
+      <span class="ico">{{ m.icon(g.icon) }}</span>
+      <span class="body">
+        <b>{{ h.title }}</b>
+        <span>{{ h.subtitle }}</span>
+      </span>
+      {% if h.code %}<span class="tag plain">{{ h.code }}</span>{% endif %}
+      {{ m.icon('chevron-right') }}
+    </a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+{% elif term %}
+  <div class="card"><div class="card-body">
+    {{ m.empty_state('No matches', 'Nothing in the system matches that. Try a job number, an item code or part of a name.') }}
+  </div></div>
+{% else %}
+  <div class="card"><div class="card-body">
+    {{ m.empty_state('Start typing', 'Press Ctrl+K anywhere in the system to open the quick search.') }}
+  </div></div>
+{% endif %}
+{% endblock %}

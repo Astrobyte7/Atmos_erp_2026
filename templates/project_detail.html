@@ -1,0 +1,488 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ p.job_no }} · {{ p.client_name }}{% endblock %}
+{% block crumb %}<a href="{{ url_for('projects.index') }}">Projects</a> <span class="sep">/</span> {{ p.job_no }}{% endblock %}
+
+{% block content %}
+<div class="detail-head">
+  <div class="row">
+    <div>
+      <div class="eyebrow">Job file · {{ p.category }} product line</div>
+      <h1>{{ p.client_name }}</h1>
+      <p style="max-width:60ch;color:var(--muted);font-size:13px">{{ p.scope or 'Scope of supply not recorded.' }}</p>
+      <div class="meta">
+        <span class="tag">{{ p.job_no }}</span>
+        {{ m.badge(p.status) }}
+        {{ m.badge(p.health) }}
+        {{ m.badge(p.priority) }}
+        <span class="badge b-blue">{{ p.stage }}</span>
+      </div>
+    </div>
+    <div style="text-align:right">
+      <div class="page-actions" style="justify-content:flex-end;margin-bottom:12px">
+        <a class="btn btn-sm" href="{{ url_for('projects.export_milestones', pid=p.id) }}">{{ m.icon('download') }} Milestones CSV</a>
+        <button class="btn btn-sm btn-primary" onclick='editRow("project-modal", {{ {
+          "id": p.id, "job_no": p.job_no, "category": p.category,
+          "client_name": p.client_name, "scope": p.scope, "capacity": p.capacity,
+          "status": p.status, "stage": p.stage, "progress": p.progress,
+          "priority": p.priority, "po_date": p.po_date|date('%Y-%m-%d'),
+          "start_date": p.start_date|date('%Y-%m-%d'),
+          "target_date": p.target_date|date('%Y-%m-%d'),
+          "site_location": p.site_location, "state": p.state,
+          "manager_id": p.manager_id, "remarks": p.remarks
+        }|tojson|forceescape }})'>{{ m.icon('edit') }} Edit job</button>
+      </div>
+      <div style="min-width:210px">{{ m.progress(p.progress) }}</div>
+    </div>
+  </div>
+
+  <div class="spec-list">
+    <div class="spec"><span class="k">Capacity</span><span class="v mono">{{ p.capacity or '—' }}</span></div>
+    <div class="spec"><span class="k">Material issues</span><span class="v mono">{{ issues|length }} entries</span></div>
+    <div class="spec"><span class="k">PO date</span><span class="v mono">{{ p.po_date|date }}</span></div>
+    <div class="spec"><span class="k">Kick-off</span><span class="v mono">{{ p.start_date|date }}</span></div>
+    <div class="spec"><span class="k">Target</span><span class="v mono">{{ p.target_date|date }}</span></div>
+    <div class="spec"><span class="k">Days left</span><span class="v mono">{{ p.days_left if p.days_left is not none else '—' }}</span></div>
+    <div class="spec"><span class="k">Site</span><span class="v">{{ p.site_location or '—' }}{{ ', ' ~ p.state if p.state }}</span></div>
+    <div class="spec"><span class="k">Project manager</span><span class="v">{{ p.manager.full_name if p.manager else 'Unassigned' }}</span></div>
+    <div class="spec"><span class="k">Civil work</span><span class="v mono">{{ build.civil_pct }}% · {{ build.civil_done }}/{{ civil|length }} done</span></div>
+    <div class="spec"><span class="k">Equipment installed</span><span class="v mono">{{ build.equip_installed }} / {{ equipment|length }}</span></div>
+    <div class="spec"><span class="k">Timeline</span><span class="v mono">{{ build.tl_pct }}%{{ ' · ' ~ build.tl_delayed ~ ' late' if build.tl_delayed }}</span></div>
+    <div class="spec"><span class="k">Milestones done</span><span class="v mono">{{ milestones|selectattr('status','equalto','Completed')|list|length }} / {{ milestones|length }}</span></div>
+  </div>
+</div>
+
+<div class="tabs">
+  <button class="on" data-tab="milestones" onclick="showTab(this)">Milestones</button>
+  <button data-tab="tasks" onclick="showTab(this)">Tasks ({{ tasks|length }})</button>
+  <button data-tab="docs" onclick="showTab(this)">Documents ({{ docs|length }})</button>
+  <button data-tab="dispatch" onclick="showTab(this)">Dispatches ({{ shipments|length }})</button>
+  <button data-tab="material" onclick="showTab(this)">Material issues</button>
+  <button data-tab="civil" onclick="showTab(this)">Civil work ({{ civil|length }})</button>
+  <button data-tab="equipment" onclick="showTab(this)">Equipment ({{ equipment|length }})</button>
+  <button data-tab="timeline" onclick="showTab(this)">Timeline ({{ timeline|length }})</button>
+  <button data-tab="site" onclick="showTab(this)">Site &amp; meetings</button>
+</div>
+
+<!-- ============ Milestones ============ -->
+<section id="tab-milestones" class="tab-pane">
+  <div class="grid g-2-1">
+    <div class="card">
+      <div class="card-head">
+        <h3>Milestone schedule</h3>
+        <button class="btn btn-sm btn-primary" onclick="openModal('ms-modal')">{{ m.icon('plus') }} Add milestone</button>
+      </div>
+      <div class="card-body">
+        {% if milestones %}
+        <div class="timeline">
+          {% for ms in milestones %}
+          <div class="tl-item {{ 'done' if ms.status == 'Completed' else ('doing' if ms.status == 'In Progress' else ('late' if ms.status == 'Delayed' else '')) }}">
+            <div class="tl-head">
+              <button class="ms-tick {{ 'on' if ms.status == 'Completed' }}" type="button"
+                      title="{{ 'Mark as still running' if ms.status == 'Completed' else 'Mark complete' }}"
+                      onclick="toggleMilestone({{ ms.id }}, this)">{{ m.icon('check') }}</button>
+              <b>{{ ms.name }}</b>
+              {{ m.badge(ms.status) }}
+              <span class="badge b-grey">{{ ms.weightage }}% weight</span>
+              <span style="margin-left:auto;display:flex;gap:4px">
+                <button class="btn btn-sm btn-icon" title="Edit"
+                  onclick='editMilestone({{ {
+                    "milestone_id": ms.id, "name": ms.name, "weightage": ms.weightage,
+                    "planned_date": ms.planned_date|date('%Y-%m-%d'),
+                    "actual_date": ms.actual_date|date('%Y-%m-%d'),
+                    "status": ms.status, "remarks": ms.remarks
+                  }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+                {{ m.delete_form(url_for('projects.delete_milestone', mid=ms.id), 'Remove milestone "' ~ ms.name ~ '"?') }}
+              </span>
+            </div>
+            <div class="tl-meta">
+              <span>{{ m.icon('calendar') }} Planned <b class="mono">{{ ms.planned_date|date }}</b></span>
+              <span>{{ m.icon('check') }} Actual <b class="mono">{{ ms.actual_date|date if ms.actual_date else 'pending' }}</b></span>
+              {% if ms.remarks %}<span>{{ ms.remarks }}</span>{% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+          {{ m.empty_state('No milestones yet', 'Break this job into weighted milestones to drive automatic progress reporting.', 'Add milestone', "openModal('ms-modal')") }}
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Milestone weightage</h3><span class="sub">Completion drives job progress</span></div>
+      <div class="card-body">
+        {% set ms_chart = [] %}
+        {% for ms in milestones %}
+          {% set _ = ms_chart.append({
+            'label': ms.name[:26],
+            'value': ms.weightage,
+            'colour': '#4E9A2F' if ms.status == 'Completed' else ('#1B4F8F' if ms.status == 'In Progress' else ('#C0392B' if ms.status == 'Delayed' else '#8FA0B5'))
+          }) %}
+        {% endfor %}
+        <div class="chart-host" data-chart-type="hbar" data-label-width="150" data-suffix="%"
+             data-row-height="24" data-chart='{{ ms_chart|tojson }}'></div>
+        
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Tasks ============ -->
+<section id="tab-tasks" class="tab-pane" hidden>
+  <div class="card">
+    <div class="card-head">
+      <h3>Tasks on this job</h3>
+      <a class="btn btn-sm" href="{{ url_for('tasks.index', project_id=p.id) }}">Open task board</a>
+    </div>
+    <div class="card-body tight">
+      {% if tasks %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Task</th><th>Owner</th><th>Priority</th><th>Due</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for t in tasks %}
+            <tr>
+              <td class="strong">{{ t.title }}<span class="sub">{{ (t.description or '')[:70] }}</span></td>
+              <td>{{ t.owner.full_name if t.owner else '—' }}</td>
+              <td>{{ m.badge(t.priority) }}</td>
+              <td class="num-mono" style="color:{{ 'var(--red)' if t.is_overdue else 'inherit' }}">{{ t.due_date|date }}</td>
+              <td>{{ m.badge(t.status) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}{{ m.empty_state('No tasks', 'Nothing is currently assigned against this job.') }}{% endif %}
+    </div>
+  </div>
+</section>
+
+<!-- ============ Documents ============ -->
+<section id="tab-docs" class="tab-pane" hidden>
+  <div class="card">
+    <div class="card-head">
+      <h3>Engineering documents</h3>
+      <a class="btn btn-sm" href="{{ url_for('documents.index', project_id=p.id) }}">Document register</a>
+    </div>
+    <div class="card-body tight">
+      {% if docs %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Doc no</th><th>Title</th><th>Category</th><th>Rev</th><th>Issued</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for d in docs %}
+            <tr>
+              <td><span class="tag plain">{{ d.doc_no }}</span></td>
+              <td class="strong">{{ d.title }}</td>
+              <td>{{ d.category }}</td>
+              <td class="num-mono">{{ d.revision }}</td>
+              <td class="num-mono">{{ d.issued_on|date }}</td>
+              <td>{{ m.badge(d.status) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}{{ m.empty_state('No documents', 'No drawings or datasheets are registered against this job.') }}{% endif %}
+    </div>
+  </div>
+</section>
+
+<!-- ============ Dispatches ============ -->
+<section id="tab-dispatch" class="tab-pane" hidden>
+  <div class="card">
+    <div class="card-head">
+      <h3>Consignments dispatched</h3>
+      <a class="btn btn-sm" href="{{ url_for('logistics.index', project_id=p.id) }}">Logistics register</a>
+    </div>
+    <div class="card-body tight">
+      {% if shipments %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>LR no</th><th>Description</th><th>Transporter</th><th>Vehicle</th><th>Dispatched</th><th class="num">Weight</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for s in shipments %}
+            <tr>
+              <td><span class="tag plain">{{ s.lr_no }}</span></td>
+              <td class="strong">{{ (s.description or '')[:52] }}<span class="sub">To {{ s.to_location }}</span></td>
+              <td>{{ s.transporter }}</td>
+              <td class="num-mono">{{ s.vehicle_no }}</td>
+              <td class="num-mono">{{ s.dispatch_date|date }}</td>
+              <td class="num num-mono">{{ s.gross_weight }} MT</td>
+              <td>{{ m.badge(s.status) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}{{ m.empty_state('Nothing dispatched', 'No consignment has left the works for this job yet.') }}{% endif %}
+    </div>
+  </div>
+</section>
+
+<!-- ============ Material ============ -->
+<section id="tab-material" class="tab-pane" hidden>
+  <div class="card">
+    <div class="card-head">
+      <h3>Recent material issues</h3>
+      <span class="sub">{{ issues|length }} stock entries booked to this job</span>
+    </div>
+    <div class="card-body tight">
+      {% if issues %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Date</th><th>Item</th><th>Type</th><th class="num">Qty</th><th>Reference</th><th>By</th></tr></thead>
+          <tbody>
+            {% for i in issues %}
+            <tr>
+              <td class="num-mono">{{ i.move_date|date }}</td>
+              <td class="strong">{{ i.item.name if i.item }}<span class="sub">{{ i.item.item_code if i.item }}</span></td>
+              <td><span class="badge {{ 'b-green' if i.move_type == 'IN' else 'b-amber' }}">{{ i.move_type }}</span></td>
+              <td class="num num-mono">{{ i.quantity }} {{ i.item.uom if i.item }}</td>
+              <td>{{ i.ref_no or "—" }}</td>
+              <td>{{ i.user.full_name if i.user else "—" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}{{ m.empty_state('No material booked', 'Stores have not issued anything against this job.') }}{% endif %}
+    </div>
+  </div>
+</section>
+
+<!-- ============ Civil work ============ -->
+<section id="tab-civil" class="tab-pane" hidden>
+  <div class="card">
+    <div class="card-head">
+      <h3>Civil construction</h3>
+      <a class="btn btn-sm btn-primary" href="{{ url_for('build.civil', project_id=p.id) }}">
+        {{ m.icon('edit') }} Manage civil work
+      </a>
+    </div>
+    <div class="card-body tight">
+      {% if civil %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Structure</th><th style="width:34px">SN</th><th>Activity</th><th>Contractor</th>
+                     <th>Planned</th><th style="width:120px">Progress</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for c in civil %}
+            <tr>
+              <td class="sub">{{ c.structure }}</td>
+              <td class="num-mono">{{ c.sn }}</td>
+              <td class="strong">{{ c.activity }}</td>
+              <td class="sub">{{ c.contractor or '—' }}</td>
+              <td class="num-mono">{{ c.planned_start|date('%d %b') }} – {{ c.planned_end|date('%d %b %y') }}</td>
+              <td>{{ m.progress(c.progress) }}</td>
+              <td>{{ m.badge(c.status) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ m.empty_state('No civil work listed', 'Add the standard digester sequence from the civil work module.') }}
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<!-- ============ Equipment ============ -->
+<section id="tab-equipment" class="tab-pane" hidden>
+  <div class="card">
+    <div class="card-head">
+      <h3>Equipment schedule <span class="sub">{{ equipment|length }} line items</span></h3>
+      <a class="btn btn-sm btn-primary" href="{{ url_for('build.equipment', project_id=p.id) }}">
+        {{ m.icon('edit') }} Manage equipment
+      </a>
+    </div>
+    <div class="card-body tight">
+      {% if equipment %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th style="width:34px">SN</th><th>Item description</th><th>Capacity</th><th>Qty</th>
+                     <th>Make</th><th>Scope</th><th>Status</th><th>Remark</th></tr></thead>
+          <tbody>
+            {% for e in equipment %}
+            <tr>
+              <td class="num-mono">{{ e.sn }}</td>
+              <td class="strong" style="max-width:260px">{{ e.description }}</td>
+              <td class="num-mono">{{ e.capacity or '—' }}</td>
+              <td class="num-mono">{{ e.qty }}</td>
+              <td class="sub" style="max-width:150px">{{ e.make or '—' }}</td>
+              <td><span class="badge {{ 'b-blue' if e.scope == 'Atmos Power' else 'b-amber' }}">{{ e.scope }}</span></td>
+              <td><span class="badge {{ 'b-green' if e.status == 'Installed' else ('b-blue' if e.status in ['Dispatched','Inspected'] else ('b-amber' if e.status in ['Ordered','Under Manufacturing'] else 'b-grey')) }}">{{ e.status }}</span></td>
+              <td class="sub" style="max-width:200px">{{ (e.remark or '')[:52] }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ m.empty_state('No equipment listed', 'Build the equipment schedule from the equipment module.') }}
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<!-- ============ Timeline ============ -->
+<section id="tab-timeline" class="tab-pane" hidden>
+  <div class="card">
+    <div class="card-head">
+      <h3>Post-PO execution timeline</h3>
+      <a class="btn btn-sm btn-primary" href="{{ url_for('build.timeline', project_id=p.id) }}">
+        {{ m.icon('edit') }} Manage timeline
+      </a>
+    </div>
+    <div class="card-body tight">
+      {% if timeline %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th style="width:34px">SN</th><th>Activity</th><th>Scope</th>
+                     <th>Planned</th><th style="width:120px">Progress</th><th>Status</th></tr></thead>
+          <tbody>
+            {% for t in timeline %}
+            <tr {% if t.is_delayed %}style="background:#FDF6F5"{% endif %}>
+              <td class="num-mono">{{ t.sn }}</td>
+              <td class="strong" style="max-width:400px">{{ t.activity }}</td>
+              <td><span class="badge {{ 'b-blue' if t.scope == 'Atmos Power' else 'b-amber' }}">{{ t.scope }}</span></td>
+              <td class="num-mono">{{ t.planned_start|date('%d %b') }} – {{ t.planned_end|date('%d %b %y') }}</td>
+              <td>{{ m.progress(t.progress) }}</td>
+              <td>{{ m.badge(t.status) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ m.empty_state('No timeline set', 'Lay out the post-PO activities from the timeline module.') }}
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<!-- ============ Site & meetings ============ -->
+<section id="tab-site" class="tab-pane" hidden>
+  <div class="grid g-2">
+    <div class="card">
+      <div class="card-head">
+        <h3>Site status</h3>
+        {% if site %}<a class="btn btn-sm" href="{{ url_for('sites.detail', sid=site.id) }}">Open site</a>{% endif %}
+      </div>
+      <div class="card-body">
+        {% if site %}
+          <div class="spec-list" style="margin-top:0">
+            <div class="spec"><span class="k">Site</span><span class="v">{{ site.name }}</span></div>
+            <div class="spec"><span class="k">Status</span><span class="v">{{ m.badge(site.status) }}</span></div>
+            <div class="spec"><span class="k">In-charge</span><span class="v">{{ site.incharge.full_name if site.incharge else '—' }}</span></div>
+            <div class="spec"><span class="k">Manpower</span><span class="v mono">{{ site.manpower }}</span></div>
+            <div class="spec"><span class="k">Mobilised</span><span class="v mono">{{ site.mobilised_on|date }}</span></div>
+            <div class="spec"><span class="k">Site progress</span><span class="v mono">{{ site.progress }}%</span></div>
+            <div class="spec" style="grid-column:1/-1"><span class="k">Current activity</span><span class="v">{{ site.current_activity or '—' }}</span></div>
+          </div>
+        {% else %}
+          {{ m.empty_state('Not mobilised', 'No site has been opened for this job yet.') }}
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Review meetings</h3><span class="sub">Latest 8</span></div>
+      <div class="card-body tight">
+        {% if meetings %}
+        <div class="list-rows">
+          {% for mt in meetings %}
+          <div class="list-row">
+            <span class="lead"><b>{{ mt.title }}</b><span>{{ mt.meeting_type }} · {{ mt.room.name if mt.room else mt.mode }}</span></span>
+            <span class="when">{{ mt.meeting_date|date('%d %b %y') }}<br>{{ mt.start_time }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}{{ m.empty_state('No meetings', 'No review has been booked against this job.') }}{% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block modals %}
+{% include "_project_modal.html" %}
+
+{{ m.modal_start('ms-modal', 'Milestone', 'Add milestone', 'Edit milestone') }}
+  <form method="post" action="{{ url_for('projects.save_milestone', pid=p.id) }}">
+    <input type="hidden" name="milestone_id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field full">
+          <label>Milestone</label>
+          <input type="text" name="name" required placeholder="Digester civil work completion">
+        </div>
+        <div class="field">
+          <label>Weightage %</label>
+          <input type="number" name="weightage" min="1" max="100" value="10" class="mono-in">
+          <span class="hint">Job progress is the weighted sum of completed milestones.</span>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">
+            {% for s in ['Pending','In Progress','Completed','Delayed'] %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field"><label>Planned date</label><input type="date" name="planned_date"></div>
+        <div class="field"><label>Actual date</label><input type="date" name="actual_date"></div>
+        <div class="field full"><label>Remarks</label><input type="text" name="remarks" placeholder="Optional note"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('ms-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save milestone</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function showTab(btn) {
+    document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.remove('on'); });
+    btn.classList.add('on');
+    document.querySelectorAll('.tab-pane').forEach(function (s) { s.hidden = true; });
+    var pane = document.getElementById('tab-' + btn.dataset.tab);
+    if (pane) { pane.hidden = false; AtmosCharts.initAll(); }
+  }
+  function editMilestone(data) { openModal('ms-modal', data); }
+
+  // Tick a milestone off without leaving the page; the job's progress,
+  // health badge and the header bar all follow from the same response.
+  function toggleMilestone(mid, btn) {
+    btn.disabled = true;
+    fetch('/projects/milestone/' + mid + '/toggle', { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        btn.disabled = false;
+        if (!d.ok) return;
+        var item = btn.closest('.tl-item');
+        btn.classList.toggle('on', d.status === 'Completed');
+        item.classList.toggle('done', d.status === 'Completed');
+        item.classList.toggle('doing', d.status === 'In Progress');
+        var badge = item.querySelector('.badge');
+        if (badge) {
+          badge.textContent = d.status;
+          badge.className = 'badge ' + (d.status === 'Completed' ? 'b-green' : 'b-blue');
+        }
+        document.querySelectorAll('.detail-head .prog').forEach(function (pr) {
+          pr.querySelector('.bar i').style.width = d.progress + '%';
+          pr.querySelector('.pc').textContent = d.progress + '%';
+        });
+        toast(d.message);
+      })
+      .catch(function () { btn.disabled = false; });
+  }
+  if (location.hash === '#milestones') {
+    var b = document.querySelector('.tabs button[data-tab=milestones]');
+    if (b) showTab(b);
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Projects{% endblock %}
+{% block crumb %}Project Management{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Order book</div>
+    <h1>Project register</h1>
+    <p>Every live job with its commercial position, execution stage and schedule health.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('projects.board', **f) }}">{{ m.icon('grid') }} Board view</a>
+    <a class="btn" href="{{ url_for('projects.export_csv', **f) }}">{{ m.icon('download') }} CSV</a>
+    <a class="btn" href="{{ url_for('reports.pdf', key='project_status') }}">{{ m.icon('printer') }} PDF</a>
+    <button class="btn btn-primary" onclick="openModal('project-modal')">{{ m.icon('plus') }} New job</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Jobs listed', summary.count, 'Matching current filters') }}
+  {{ m.kpi('Active', summary.active, 'Currently in execution', 't') }}
+  {{ m.kpi('Completed', summary.completed, 'Handed over', 'g') }}
+  {{ m.kpi('Due in 60 days', summary.due_soon, 'Approaching target date', 'a' if summary.due_soon else 'g') }}
+  {{ m.kpi('Average progress', summary.avg_progress, 'Weighted by milestones', 't', '%') }}
+  {{ m.kpi('Critical jobs', summary.critical, 'Behind schedule baseline', 'r' if summary.critical else 'g') }}
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label for="q">Search</label>
+      <input id="q" type="search" name="q" value="{{ f.get('q','') }}" placeholder="Job no, client, scope or location">
+    </div>
+    <div class="field">
+      <label for="category">Product line</label>
+      <select id="category" name="category">
+        <option value="">All lines</option>
+        {% for c in categories %}<option value="{{ c }}" {{ 'selected' if f.get('category') == c }}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        <option value="">All statuses</option>
+        {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="health">Health</label>
+      <select id="health" name="health">
+        <option value="">Any health</option>
+        {% for h in ['On Track','At Risk','Critical'] %}<option value="{{ h }}" {{ 'selected' if f.get('health') == h }}>{{ h }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('projects.index') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Jobs <span class="sub">(<span id="row-count">{{ projects|length }}</span> shown)</span></h3>
+    <span class="sub">Click a row to open the job file</span>
+  </div>
+  <div class="card-body tight">
+    {% if projects %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr>
+            <th class="sortable">Job</th>
+            <th class="sortable">Client &amp; scope</th>
+            <th class="sortable">Line</th>
+            <th class="sortable">Stage</th>
+            <th>Progress</th>
+            <th class="sortable">Health</th>
+            <th class="sortable">Site</th>
+            <th class="sortable">Target</th>
+            <th>Manager</th>
+            <th class="row-actions"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in projects %}
+          <tr>
+            <td><a href="{{ url_for('projects.detail', pid=p.id) }}" class="tag">{{ p.job_no }}</a></td>
+            <td class="strong">
+              <a href="{{ url_for('projects.detail', pid=p.id) }}">{{ p.client_name }}</a>
+              <span class="sub">{{ (p.scope or '')[:58] }}</span>
+            </td>
+            <td><span class="badge b-blue">{{ p.category }}</span></td>
+            <td>{{ p.stage }}<span class="sub">{{ p.site_location or '—' }}</span></td>
+            <td style="min-width:120px">{% set htone = {'On Track': 'g', 'At Risk': 'a', 'Critical': 'r'}.get(p.health, '') %}{{ m.progress(p.progress, tone=htone) }}</td>
+            <td>{{ m.badge(p.health) }}</td>
+            <td>{{ p.site_location or '—' }}<span class="sub">{{ p.state or '' }}</span></td>
+            <td class="num-mono">
+              {{ p.target_date|date('%d %b %y') }}
+              {% if p.days_left is not none and p.status != 'Completed' %}
+                <span class="sub">{{ p.days_left }} d left</span>
+              {% endif %}
+            </td>
+            <td>{{ p.manager.full_name if p.manager else '—' }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("project-modal", {{ {
+                  "id": p.id, "job_no": p.job_no, "category": p.category,
+                  "client_name": p.client_name, "scope": p.scope, "capacity": p.capacity,
+                  "status": p.status, "stage": p.stage, "progress": p.progress,
+                  "priority": p.priority, "po_date": p.po_date|date('%Y-%m-%d'),
+                  "start_date": p.start_date|date('%Y-%m-%d'),
+                  "target_date": p.target_date|date('%Y-%m-%d'),
+                  "site_location": p.site_location, "state": p.state,
+                  "manager_id": p.manager_id, "remarks": p.remarks
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {% if current_user.is_admin %}
+                {{ m.delete_form(url_for('projects.delete', pid=p.id), 'Delete job ' ~ p.job_no ~ '? Milestones will be removed too.') }}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No jobs match', 'Adjust the filters above, or register a new job.', 'New job', "openModal('project-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{% include "_project_modal.html" %}
+{% endblock %}

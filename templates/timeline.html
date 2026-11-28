@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Project Timeline{% endblock %}
+{% block crumb %}Project Timeline{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Plant build</div>
+    <h1>Project timeline</h1>
+    <p>
+      Activities after the purchase order and advance payment, with who owns each one.
+      {% if project %}Currently showing <b>{{ project.job_no }} — {{ project.client_name }}</b>.{% endif %}
+    </p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('build.export_timeline', project_id=pid) }}">{{ m.icon('download') }} CSV</a>
+    <button class="btn btn-primary" onclick="openModal('tl-modal')">{{ m.icon('plus') }} Add activity</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Activities', summary.total, 'On this job') }}
+  {{ m.kpi('Completed', summary.completed, 'Closed out', 'g') }}
+  {{ m.kpi('In progress', summary.running, 'Under way now', 't') }}
+  {{ m.kpi('Delayed', summary.delayed, 'Past planned finish', 'r' if summary.delayed else 'g') }}
+  {{ m.kpi('Atmos scope', summary.atmos_pct, 'Our activities complete', 'g', '%') }}
+  {{ m.kpi('Client scope', summary.client_pct, 'Client activities complete', 'a', '%') }}
+</div>
+
+<div class="grid g-2-1" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Completion by scope</h3><span class="sub">Weighted average progress</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="hbar" data-label-width="130" data-suffix="%"
+           data-max="100" data-row-height="34" data-chart='{{ scope_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Reading this schedule</h3></div>
+    <div class="card-body">
+      <p style="font-size:12.8px;color:var(--muted);line-height:1.65">
+        The timeline assumes payments arrive on schedule. Client-scope items — statutory approvals,
+        land, power sanction, the gas grid connection — gate our work more often than anything on
+        our own side, so an amber row here is usually the thing worth chasing first.
+      </p>
+      <div class="stat-line"><span>Overall completion</span><b>{{ summary.overall }}%</b></div>
+      <div class="stat-line"><span>Activities delayed</span><b>{{ summary.delayed }}</b></div>
+    </div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Job</label>
+      <select name="project_id">
+        {% for p in projects %}
+          <option value="{{ p.id }}" {{ 'selected' if pid|string == p.id|string }}>
+            {{ p.job_no }} — {{ p.client_name[:38] }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Scope</label>
+      <select name="scope">
+        <option value="">Both scopes</option>
+        {% for s in scopes %}<option value="{{ s }}" {{ 'selected' if f.get('scope') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select name="status">
+        <option value="">Any status</option>
+        {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('build.timeline', project_id=pid) }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Activities after PO &amp; advance <span class="sub">({{ rows|length }} shown)</span></h3>
+    <span class="sub">Subject to timely payments as per the payment schedule</span>
+  </div>
+  <div class="card-body tight">
+    {% if rows %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th style="width:38px">SN</th><th>Activity</th><th class="sortable">Scope</th>
+              <th>Planned</th><th>Actual finish</th><th style="width:130px">Progress</th>
+              <th class="sortable">Status</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for t in rows %}
+          <tr {% if t.is_delayed %}style="background:#FDF6F5"{% endif %}>
+            <td class="num-mono">{{ t.sn }}</td>
+            <td class="strong" style="max-width:430px">{{ t.activity }}
+              {% if t.remarks %}<span class="sub">{{ t.remarks[:60] }}</span>{% endif %}</td>
+            <td><span class="badge {{ 'b-blue' if t.scope == 'Atmos Power' else 'b-amber' }}">{{ t.scope }}</span></td>
+            <td class="num-mono">{{ t.planned_start|date('%d %b') }} – {{ t.planned_end|date('%d %b %y') }}</td>
+            <td class="num-mono">{{ t.actual_end|date if t.actual_end else '—' }}</td>
+            <td>{{ m.progress(t.progress) }}</td>
+            <td>
+              {{ m.badge(t.status) }}
+              {% if t.is_delayed %}<span class="sub" style="color:var(--red)">Overdue</span>{% endif %}
+            </td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("tl-modal", {{ {
+                  "id": t.id, "project_id": t.project_id, "sn": t.sn,
+                  "activity": t.activity, "scope": t.scope,
+                  "planned_start": t.planned_start|date('%Y-%m-%d'),
+                  "planned_end": t.planned_end|date('%Y-%m-%d'),
+                  "actual_end": t.actual_end|date('%Y-%m-%d'),
+                  "progress": t.progress, "status": t.status, "remarks": t.remarks
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {{ m.delete_form(url_for('build.delete_timeline', tid=t.id), 'Remove activity ' ~ t.sn ~ '?') }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No timeline activities', 'Nothing matches these filters for this job.', 'Add activity', "openModal('tl-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('tl-modal', 'Timeline activity', 'Add a timeline activity', 'Edit timeline activity', 'wide') }}
+  <form method="post" action="{{ url_for('build.save_timeline') }}">
+    <input type="hidden" name="id">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field">
+          <label>Job</label>
+          <select name="project_id" required>
+            {% for p in projects %}
+              <option value="{{ p.id }}" {{ 'selected' if pid|string == p.id|string }}>
+                {{ p.job_no }} — {{ p.client_name[:40] }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field" style="max-width:120px"><label>SN</label><input type="number" name="sn" value="1" class="mono-in"></div>
+        <div class="field full">
+          <label>Activity</label>
+          <textarea name="activity" rows="2" required placeholder="Installation of Digester Package Machinery"></textarea>
+        </div>
+        <div class="field">
+          <label>Scope</label>
+          <select name="scope">{% for s in scopes %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">{% for s in statuses %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field"><label>Planned start</label><input type="date" name="planned_start"></div>
+        <div class="field"><label>Planned finish</label><input type="date" name="planned_end"></div>
+        <div class="field"><label>Actual finish</label><input type="date" name="actual_end"></div>
+        <div class="field">
+          <label>Progress %</label>
+          <input type="number" name="progress" min="0" max="100" class="mono-in" value="0">
+          <span class="hint">Setting 100 marks it complete automatically.</span>
+        </div>
+        <div class="field full"><label>Remarks</label><input type="text" name="remarks" placeholder="Waiting on client power sanction"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('tl-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save activity</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

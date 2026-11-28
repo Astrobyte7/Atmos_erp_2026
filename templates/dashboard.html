@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Dashboard{% endblock %}
+{% block crumb %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Command view</div>
+    <h1>Good {{ 'morning' if now.hour < 12 else ('afternoon' if now.hour < 17 else 'evening') }}{{ ', ' ~ current_user.full_name.split()[0] if current_user.full_name and current_user.full_name.split()[0] not in ['System', 'Admin'] else '' }}</h1>
+    <p>Order book, execution and site position as on {{ today|date }}.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('reports.index') }}">{{ m.icon('bar-chart') }} Report centre</a>
+    <a class="btn btn-primary" href="{{ url_for('reports.pdf', key='management') }}">
+      {{ m.icon('download') }} Management summary (PDF)
+    </a>
+  </div>
+</div>
+
+<!-- ========== KPI rail ========== -->
+<div class="kpi-rail">
+  {{ m.kpi('Total jobs', kpis.total_projects, '<b>' ~ kpis.active_projects ~ '</b> currently active') }}
+  {{ m.kpi('Average progress', kpis.avg_progress, 'Across all active jobs', 'g', '%') }}
+  {{ m.kpi('Live sites', kpis.live_sites, '<b>' ~ kpis.manpower ~ '</b> workmen deployed', 't') }}
+  {{ m.kpi('Stock items', kpis.stock_items, '<b>' ~ kpis.low_stock ~ '</b> below re-order', 'a' if kpis.low_stock else 'g') }}
+  {{ m.kpi('Heavily used', kpis.heavy_use, 'Over 70% of inward consumed', 'r' if kpis.heavy_use else 'g') }}
+  {{ m.kpi('Open safety items', kpis.open_hse, 'Observations awaiting closure', 'r' if kpis.open_hse else 'g') }}
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Open tasks', kpis.open_tasks, '<b class="' ~ ('down' if kpis.overdue_tasks else '') ~ '">' ~ kpis.overdue_tasks ~ '</b> overdue', 'a' if kpis.overdue_tasks else '') }}
+  {{ m.kpi('In transit', kpis.in_transit, '<b>' ~ kpis.delayed_shipments ~ '</b> running late', 'r' if kpis.delayed_shipments else 't') }}
+  {{ m.kpi('Assets', kpis.assets, '<b>' ~ kpis.service_due ~ '</b> due for service', 'v') }}
+  {{ m.kpi('Live enquiries', kpis.pipeline_count, 'In the sales pipeline', 'g') }}
+  {{ m.kpi('Purchase orders', po_pending, 'Open with vendors', 't') }}
+</div>
+
+<!-- ========== Charts row ========== -->
+<div class="grid g-3-2" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head">
+      <h3>Execution progress by job</h3>
+      <span class="sub">8 most urgent by target date</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="hbar" data-label-width="196" data-suffix="%"
+           data-max="100" data-chart='{{ progress_chart|tojson }}'></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Jobs by product line</h3>
+      <span class="sub">Count of jobs</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="donut" data-unit="Cr" data-size="176"
+           data-centre-label="Order book" data-chart='{{ category_chart|tojson }}'></div>
+    </div>
+  </div>
+</div>
+
+<div class="grid g-3" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Schedule health</h3><span class="sub">Active jobs</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="donut" data-size="164"
+           data-centre-label="Active" data-chart='{{ health_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Milestone status</h3><span class="sub">All jobs</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="donut" data-size="164"
+           data-centre-label="Milestones" data-chart='{{ milestone_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Dispatches per month</h3><span class="sub">Consignments</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="line" data-height="196" data-colour="#4E9A2F"
+           data-chart='{{ dispatch_chart|tojson }}'></div>
+    </div>
+  </div>
+</div>
+
+{% if notices %}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head">
+    <h3>Noticeboard</h3>
+    <a class="btn btn-sm" href="{{ url_for('announcements.index') }}">All announcements</a>
+  </div>
+  <div class="card-body">
+    <div class="notice-strip">
+      {% for a in notices %}
+      <a class="notice-mini {{ 'urgent' if a.priority == 'Urgent' }} {{ 'pinned' if a.is_pinned and a.priority != 'Urgent' }}"
+         href="{{ url_for('announcements.index') }}">
+        <b>{{ a.title }}</b>
+        <span>{{ a.body.split('\n')[0][:150] }}{{ '…' if a.body|length > 150 }}</span>
+        <time>{{ a.category|upper }} · {{ a.publish_from|date('%d %b %Y') }} · {{ a.author.full_name if a.author else 'Atmos Power' }}</time>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- ========== Watch lists ========== -->
+<div class="grid g-2" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head">
+      <h3>Jobs needing attention</h3>
+      <a class="btn btn-sm" href="{{ url_for('projects.index', health='Critical') }}">View all</a>
+    </div>
+    <div class="card-body tight">
+      {% if critical %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr><th>Job</th><th>Client</th><th>Progress</th><th>Health</th><th>Site</th><th>Target</th></tr>
+          </thead>
+          <tbody>
+            {% for p in critical %}
+            <tr onclick="location.href='{{ url_for('projects.detail', pid=p.id) }}'" style="cursor:pointer">
+              <td><span class="tag">{{ p.job_no }}</span></td>
+              <td class="strong">{{ p.client_name[:30] }}<span class="sub">{{ p.category }} · {{ p.site_location }}</span></td>
+              <td>{% set htone = {'On Track': 'g', 'At Risk': 'a', 'Critical': 'r'}.get(p.health, '') %}{{ m.progress(p.progress, tone=htone) }}</td>
+              <td>{{ m.badge(p.health) }}</td>
+              <td>{{ p.site_location or '—' }}</td>
+              <td class="num-mono">{{ p.target_date|date('%d %b %y') }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ m.empty_state('Everything is tracking to plan', 'No job is behind its schedule baseline right now.') }}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>This week in the calendar</h3>
+      <a class="btn btn-sm" href="{{ url_for('scheduling.calendar_view') }}">Open calendar</a>
+    </div>
+    <div class="card-body tight">
+      {% if upcoming_meetings %}
+      <div class="list-rows">
+        {% for mt in upcoming_meetings %}
+        <a class="list-row" href="{{ url_for('scheduling.calendar_view') }}">
+          <span class="avatar" style="background:linear-gradient(140deg,#1B4F8F,#4E9A2F)">{{ mt.meeting_date.strftime('%d') }}</span>
+          <span class="lead">
+            <b>{{ mt.title[:52] }}</b>
+            <span>{{ mt.room.name if mt.room else mt.mode }} · {{ mt.meeting_type }}</span>
+          </span>
+          <span class="when">{{ mt.meeting_date.strftime('%a %d %b') }}<br>{{ mt.start_time }}–{{ mt.end_time }}</span>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+        {{ m.empty_state('No meetings booked', 'The week is clear. Book a review from the calendar.') }}
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="grid g-3">
+  <div class="card">
+    <div class="card-head">
+      <h3>Below re-order level</h3>
+      <a class="btn btn-sm" href="{{ url_for('store.index', state='Low Stock') }}">Stores</a>
+    </div>
+    <div class="card-body tight">
+      {% if low_stock %}
+      <div class="list-rows">
+        {% for i in low_stock %}
+        <div class="list-row">
+          <span class="lead">
+            <b>{{ i.name[:36] }}</b>
+            <span class="tag plain">{{ i.item_code }}</span>
+          </span>
+          <span class="when">{{ i.quantity }} / {{ i.min_level }}<br><span style="color:var(--red)">{{ i.stock_state }}</span></span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}{{ m.empty_state('Stores are healthy', 'Every item is above its minimum level.') }}{% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Latest site reports</h3>
+      <a class="btn btn-sm" href="{{ url_for('sites.index') }}">Sites</a>
+    </div>
+    <div class="card-body tight">
+      {% if recent_dprs %}
+      <div class="list-rows">
+        {% for r in recent_dprs %}
+        <a class="list-row" href="{{ url_for('sites.detail', sid=r.site_id) }}">
+          <span class="lead">
+            <b>{{ r.site.name[:30] if r.site }}</b>
+            <span>{{ (r.work_done or '')[:52] }}</span>
+          </span>
+          <span class="when">{{ r.report_date.strftime('%d %b') }}<br>{{ r.manpower }} men</span>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}{{ m.empty_state('No reports filed', 'Site engineers have not filed a DPR yet.') }}{% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h3>Due within 60 days</h3>
+      <a class="btn btn-sm" href="{{ url_for('projects.index') }}">Projects</a>
+    </div>
+    <div class="card-body tight">
+      {% if due_soon %}
+      <div class="list-rows">
+        {% for p in due_soon %}
+        <a class="list-row" href="{{ url_for('projects.detail', pid=p.id) }}">
+          <span class="lead">
+            <b>{{ p.client_name[:30] }}</b>
+            <span class="tag plain">{{ p.job_no }}</span> {{ m.badge(p.health) }}
+          </span>
+          <span class="when" style="color:{{ 'var(--red)' if p.days_left < 15 else 'var(--muted)' }}">
+            {{ p.days_left }} days<br>{{ p.progress }}%
+          </span>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}{{ m.empty_state('Nothing due soon', 'No job hits its target date in the next 60 days.') }}{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

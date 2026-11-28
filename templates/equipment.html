@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Equipment Schedule{% endblock %}
+{% block crumb %}Equipment Schedule{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Plant build</div>
+    <h1>Equipment schedule</h1>
+    <p>The bill of equipment for each plant, tracked from order through inspection and dispatch to installation.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('build.export_equipment', **f) }}">{{ m.icon('download') }} CSV</a>
+    <button class="btn btn-primary" onclick="openModal('eq-modal')">{{ m.icon('plus') }} Add equipment</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Line items', summary.count, 'Matching filters') }}
+  {{ m.kpi('Atmos scope', summary.atmos, 'Our supply and installation', 't') }}
+  {{ m.kpi('Client scope', summary.client, 'Client to arrange', 'a') }}
+  {{ m.kpi('Packages', summary.count and (rows | map(attribute='package') | unique | list | length) or 0, 'Distinct work packages', 'g') }}
+  {{ m.kpi('Installed', summary.installed, 'Erected at site', 'g') }}
+  {{ m.kpi('Not started', summary.pending, 'Yet to be ordered', 'r' if summary.pending else 'g') }}
+</div>
+
+<div class="grid g-2-1" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Line items by package</h3><span class="sub">Count</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="bar" data-height="220" data-colour="#1B4F8F"
+           data-chart='{{ pkg_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Procurement status</h3></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="donut" data-size="168" data-centre-label="Items"
+           data-chart='{{ status_chart|tojson }}'></div>
+    </div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="Item description or make">
+    </div>
+    <div class="field">
+      <label>Job</label>
+      <select name="project_id">
+        <option value="">All jobs</option>
+        {% for p in projects %}
+          <option value="{{ p.id }}" {{ 'selected' if f.get('project_id')|string == p.id|string }}>{{ p.job_no }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Scope</label>
+      <select name="scope">
+        <option value="">Both scopes</option>
+        {% for s in scopes %}<option value="{{ s }}" {{ 'selected' if f.get('scope') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Package</label>
+      <select name="package">
+        <option value="">All packages</option>
+        {% for p in packages %}<option value="{{ p }}" {{ 'selected' if f.get('package') == p }}>{{ p }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select name="status">
+        <option value="">Any status</option>
+        {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('build.equipment') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Equipment <span class="sub">(<span id="row-count">{{ rows|length }}</span> shown)</span></h3>
+    <span class="sub">Atmos Power and client scope shown together</span>
+  </div>
+  <div class="card-body tight">
+    {% if rows %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th style="width:38px">SN</th><th>Job</th><th class="sortable">Item description</th>
+              <th class="sortable">Capacity</th><th>Qty</th><th class="sortable">Make</th>
+              <th class="sortable">Scope</th>
+              <th class="sortable">Package</th><th class="sortable">Status</th>
+              <th>Remark</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for e in rows %}
+          <tr>
+            <td class="num-mono">{{ e.sn }}</td>
+            <td>{% if e.project %}<a class="tag plain" href="{{ url_for('projects.detail', pid=e.project_id) }}">{{ e.project.job_no }}</a>{% else %}—{% endif %}</td>
+            <td class="strong" style="max-width:280px">{{ e.description }}
+              {% if e.vendor %}<span class="sub">{{ e.vendor.name[:30] }}</span>{% endif %}</td>
+            <td class="num-mono">{{ e.capacity or '—' }}</td>
+            <td class="num-mono">{{ e.qty }}</td>
+            <td class="sub" style="max-width:170px">{{ e.make or '—' }}</td>
+            <td><span class="badge {{ 'b-blue' if e.scope == 'Atmos Power' else 'b-amber' }}">{{ e.scope }}</span></td>
+            <td class="sub">{{ e.package }}</td>
+            <td>
+              <span class="badge {{ 'b-green' if e.status == 'Installed' else ('b-blue' if e.status in ['Dispatched','Inspected'] else ('b-amber' if e.status in ['Ordered','Under Manufacturing'] else 'b-grey')) }}">{{ e.status }}</span>
+            </td>
+            <td class="sub" style="max-width:220px">{{ (e.remark or '')[:60] }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("eq-modal", {{ {
+                  "id": e.id, "project_id": e.project_id, "sn": e.sn,
+                  "description": e.description, "capacity": e.capacity, "qty": e.qty,
+                  "make": e.make, "scope": e.scope,
+                  "package": e.package, "status": e.status,
+                  "vendor_id": e.vendor_id, "remark": e.remark
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {{ m.delete_form(url_for('build.delete_equipment', eid=e.id), 'Remove "' ~ e.description[:40] ~ '"?') }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No equipment listed', 'Nothing matches these filters.', 'Add equipment', "openModal('eq-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('eq-modal', 'Equipment', 'Add equipment', 'Edit equipment', 'wide') }}
+  <form method="post" action="{{ url_for('build.save_equipment') }}">
+    <input type="hidden" name="id">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-sect">Item</div>
+        <div class="field">
+          <label>Job</label>
+          <select name="project_id" required>
+            <option value="">Select a job…</option>
+            {% for p in projects %}
+              <option value="{{ p.id }}" {{ 'selected' if f.get('project_id')|string == p.id|string }}>
+                {{ p.job_no }} — {{ p.client_name[:40] }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field" style="max-width:120px"><label>SN</label><input type="number" name="sn" value="1" class="mono-in"></div>
+        <div class="field full">
+          <label>Item description</label>
+          <input type="text" name="description" required placeholder="Agitators for Digester Tank">
+        </div>
+        <div class="field"><label>Capacity</label><input type="text" name="capacity" class="mono-in" placeholder="17 kW / 350 m3/hr"></div>
+        <div class="field"><label>Quantity</label><input type="text" name="qty" class="mono-in" value="1" placeholder="1 W + 1 S"></div>
+        <div class="field full"><label>Make</label><input type="text" name="make" placeholder="APPL / NETZSCH / Kirloskar"></div>
+
+        <div class="form-sect">Commercial &amp; status</div>
+        <div class="field">
+          <label>Scope</label>
+          <select name="scope">{% for s in scopes %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+          <span class="hint">Client scope items are tracked but not costed to us.</span>
+        </div>
+        <div class="field">
+          <label>Package</label>
+          <select name="package">{% for p in packages %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">{% for s in statuses %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field full">
+          <label>Vendor</label>
+          <select name="vendor_id">
+            <option value="">Not fixed</option>
+            {% for v in vendors %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field full">
+          <label>Remark</label>
+          <textarea name="remark" rows="2" placeholder="Chopper pumps with built-in cutter to be considered"></textarea>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('eq-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save equipment</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Documents{% endblock %}
+{% block crumb %}Document Register{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Engineering</div>
+    <h1>Document register</h1>
+    <p>P&amp;IDs, GA drawings, datasheets, QAPs and O&amp;M manuals with their current revision.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('documents.export_csv', **f) }}">{{ m.icon('download') }} CSV</a>
+    <button class="btn btn-primary" onclick="openModal('doc-modal')">{{ m.icon('plus') }} Register document</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Documents', docs|length, 'Matching filters') }}
+  {{ m.kpi('Approved', docs|selectattr('status','equalto','Approved')|list|length, 'Released for construction', 'g') }}
+  {{ m.kpi('For approval', docs|selectattr('status','equalto','For Approval')|list|length, 'Awaiting client or internal sign-off', 'a') }}
+  {{ m.kpi('Under review', docs|selectattr('status','equalto','Under Review')|list|length, 'Being checked', 't') }}
+  {{ m.kpi('Categories', cats|length, 'Document types in use', 'v') }}
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="Document number or title">
+    </div>
+    <div class="field">
+      <label>Category</label>
+      <select name="category">
+        <option value="">All categories</option>
+        {% for c in cats %}<option value="{{ c }}" {{ 'selected' if f.get('category') == c }}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Job</label>
+      <select name="project_id">
+        <option value="">All jobs</option>
+        {% for p in projects %}<option value="{{ p.id }}" {{ 'selected' if f.get('project_id')|string == p.id|string }}>{{ p.job_no }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('documents.index') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Documents <span class="sub">(<span id="row-count">{{ docs|length }}</span> shown)</span></h3>
+    <span class="sub">Latest issue first</span>
+  </div>
+  <div class="card-body tight">
+    {% if docs %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th class="sortable">Doc no</th><th class="sortable">Title</th><th class="sortable">Category</th>
+              <th>Job</th><th class="sortable">Rev</th><th class="sortable">Issued</th>
+              <th class="sortable">Status</th><th>File</th><th>Uploaded by</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for d in docs %}
+          <tr>
+            <td><span class="tag plain">{{ d.doc_no }}</span></td>
+            <td class="strong">{{ d.title }}</td>
+            <td>{{ d.category }}</td>
+            <td>{% if d.project %}<a class="tag plain" href="{{ url_for('projects.detail', pid=d.project_id) }}">{{ d.project.job_no }}</a>{% else %}—{% endif %}</td>
+            <td class="num-mono">{{ d.revision }}</td>
+            <td class="num-mono">{{ d.issued_on|date }}</td>
+            <td>{{ m.badge(d.status) }}</td>
+            <td class="sub">{{ d.file_name or '—' }}</td>
+            <td>{{ d.uploader.full_name.split()[0] if d.uploader else '—' }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("doc-modal", {{ {
+                  "id": d.id, "doc_no": d.doc_no, "title": d.title,
+                  "category": d.category, "project_id": d.project_id,
+                  "revision": d.revision, "status": d.status,
+                  "issued_on": d.issued_on|date('%Y-%m-%d'), "file_name": d.file_name
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {{ m.delete_form(url_for('documents.delete', did=d.id), 'Delete the record for ' ~ d.doc_no ~ '?') }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No documents', 'Nothing matches these filters.', 'Register document', "openModal('doc-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('doc-modal', 'Document', 'Register a document', 'Edit document') }}
+  <form method="post" action="{{ url_for('documents.save') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field"><label>Document number</label><input type="text" name="doc_no" class="mono-in" placeholder="AP-1433-PID-001"></div>
+        <div class="field"><label>Revision</label><input type="text" name="revision" class="mono-in" value="R0"></div>
+        <div class="field full"><label>Title</label><input type="text" name="title" required placeholder="Process &amp; instrumentation diagram — upgradation skid"></div>
+        <div class="field">
+          <label>Category</label>
+          <input type="text" name="category" list="doc-cats" placeholder="P&amp;ID">
+          <datalist id="doc-cats">
+            {% for c in cats %}<option value="{{ c }}">{% endfor %}
+            <option value="P&amp;ID"><option value="GA Drawing"><option value="Datasheet">
+            <option value="QAP"><option value="O&amp;M Manual"><option value="Test Certificate">
+          </datalist>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">
+            {% for s in ['Draft','For Approval','Under Review','Approved'] %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field full">
+          <label>Against job</label>
+          <select name="project_id">
+            <option value="">Not job specific</option>
+            {% for p in projects %}<option value="{{ p.id }}">{{ p.job_no }} — {{ p.client_name[:44] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field"><label>Issued on</label><input type="date" name="issued_on" value="{{ today|date('%Y-%m-%d') }}"></div>
+        <div class="field"><label>File name</label><input type="text" name="file_name" class="mono-in" placeholder="AP-1433-PID-001-R0.pdf"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('doc-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save document</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

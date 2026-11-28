@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Reports{% endblock %}
+{% block crumb %}Report Centre{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Insights</div>
+    <h1>Report centre</h1>
+    <p>Branded PDF packs and CSV extracts drawn live from the ERP. Every report carries the Atmos Power letterhead.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="{{ url_for('reports.pdf', key='management') }}">
+      {{ m.icon('download') }} Management summary
+    </a>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Total jobs', stats.projects, stats.active ~ ' active now') }}
+  {{ m.kpi('Completed', stats.completed, 'Handed over to date', 'g') }}
+  {{ m.kpi('Stock items', stats.stock_items, 'In the item master', 'v') }}
+  {{ m.kpi('Assets', stats.asset_count, 'On the register', 't') }}
+  {{ m.kpi('Tonnage moved', stats.tonnage, 'All consignments', 'a', ' MT') }}
+  {{ m.kpi('Live enquiries', stats.pipeline, 'Open in the pipeline', 'g') }}
+</div>
+
+<div class="grid g-3" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Jobs by product line</h3><span class="sub">Count</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="donut" data-size="164"
+           data-centre-label="Jobs" data-chart='{{ category_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Active jobs by stage</h3></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="bar" data-height="200" data-colour="#1B4F8F"
+           data-chart='{{ stage_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Schedule health</h3><span class="sub">Active jobs</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="donut" data-size="164"
+           data-centre-label="Active" data-chart='{{ billing_chart|tojson }}'></div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Available reports</h3>
+    <span class="sub">{{ reports|length }} report packs · generated as PDF on demand</span>
+  </div>
+  <div class="card-body tight">
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th style="width:30px"></th><th>Report</th><th>What it contains</th><th class="row-actions">Download</th></tr></thead>
+        <tbody>
+          {% for key, title, blurb in reports %}
+          <tr>
+            <td style="color:var(--steel)">{{ m.icon('file-text') }}</td>
+            <td class="strong">{{ title }}</td>
+            <td class="sub" style="max-width:520px">{{ blurb }}</td>
+            <td class="row-actions">
+              <a class="btn btn-sm btn-primary" href="{{ url_for('reports.pdf', key=key) }}" target="_blank" rel="noopener">
+                {{ m.icon('download') }} PDF
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-head"><h3>CSV extracts</h3><span class="sub">Raw data for Excel</span></div>
+  <div class="card-body">
+    <div class="grid g-3">
+      <div>
+        <div class="form-sect" style="margin-top:0">Operations</div>
+        <div class="pop-menu" style="padding:0">
+          <a href="{{ url_for('projects.export_csv') }}">{{ m.icon('layers') }} Project register</a>
+          <a href="{{ url_for('sites.export_csv') }}">{{ m.icon('map-pin') }} Site register</a>
+          <a href="{{ url_for('sites.export_hse') }}">{{ m.icon('shield') }} HSE register</a>
+          <a href="{{ url_for('tasks.export_csv') }}">{{ m.icon('check-square') }} Tasks</a>
+          <a href="{{ url_for('documents.export_csv') }}">{{ m.icon('file-text') }} Documents</a>
+          <a href="{{ url_for('build.export_civil') }}">{{ m.icon('layers') }} Civil work</a>
+          <a href="{{ url_for('build.export_equipment') }}">{{ m.icon('package') }} Equipment schedule</a>
+          <a href="{{ url_for('build.export_timeline') }}">{{ m.icon('clock') }} Project timeline</a>
+        </div>
+      </div>
+      <div>
+        <div class="form-sect" style="margin-top:0">Supply chain</div>
+        <div class="pop-menu" style="padding:0">
+          <a href="{{ url_for('store.export_csv') }}">{{ m.icon('package') }} Item master</a>
+          <a href="{{ url_for('store.export_moves') }}">{{ m.icon('activity') }} Stock ledger</a>
+          <a href="{{ url_for('procurement.export_csv') }}">{{ m.icon('shopping-cart') }} Purchase orders</a>
+          <a href="{{ url_for('procurement.export_vendors') }}">{{ m.icon('users') }} Vendors</a>
+          <a href="{{ url_for('logistics.export_csv') }}">{{ m.icon('truck') }} Consignments</a>
+        </div>
+      </div>
+      <div>
+        <div class="form-sect" style="margin-top:0">Workplace &amp; assets</div>
+        <div class="pop-menu" style="padding:0">
+          <a href="{{ url_for('assets.export_csv') }}">{{ m.icon('tool') }} Asset register</a>
+          <a href="{{ url_for('assets.export_logs') }}">{{ m.icon('refresh') }} Maintenance log</a>
+          <a href="{{ url_for('scheduling.export_csv') }}">{{ m.icon('calendar') }} Meetings</a>
+          <a href="{{ url_for('hr.export_csv') }}">{{ m.icon('user-check') }} Employee directory</a>
+          <a href="{{ url_for('procurement.export_enquiries') }}">{{ m.icon('trending-up') }} Sales enquiries</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

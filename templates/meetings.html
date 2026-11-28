@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Meetings{% endblock %}
+{% block crumb %}<a href="{{ url_for('scheduling.calendar_view') }}">Calendar</a> <span class="sep">/</span> Meetings{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Workplace</div>
+    <h1>Meeting register</h1>
+    <p>Every booking with its agenda, attendees and recorded minutes.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('scheduling.calendar_view') }}">{{ m.icon('calendar') }} Calendar view</a>
+    <a class="btn" href="{{ url_for('scheduling.export_csv') }}">{{ m.icon('download') }} CSV</a>
+    <button class="btn btn-primary" onclick="openModal('book-modal')">{{ m.icon('plus') }} Book a meeting</button>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="Title, agenda or attendee">
+    </div>
+    <div class="field">
+      <label>Type</label>
+      <select name="meeting_type">
+        <option value="">All types</option>
+        {% for t in meeting_types %}<option value="{{ t }}" {{ 'selected' if f.get('meeting_type') == t }}>{{ t }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select name="status">
+        <option value="">All statuses</option>
+        {% for s in ['Scheduled','Completed','Cancelled'] %}<option value="{{ s }}" {{ 'selected' if f.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('scheduling.meetings') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Meetings <span class="sub">(<span id="row-count">{{ meetings|length }}</span> shown)</span></h3>
+    <span class="sub">Newest first</span>
+  </div>
+  <div class="card-body tight">
+    {% if meetings %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th class="sortable">Date</th><th>Time</th><th class="sortable">Meeting</th><th class="sortable">Type</th>
+              <th>Room / mode</th><th>Job</th><th>Attendees</th><th class="sortable">Status</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for e in meetings %}
+          <tr>
+            <td class="num-mono">{{ e.meeting_date|date }}</td>
+            <td class="num-mono">{{ e.start_time }}–{{ e.end_time }}</td>
+            <td class="strong">{{ e.title }}<span class="sub">{{ (e.agenda or '')[:56] }}</span></td>
+            <td>{{ e.meeting_type }}</td>
+            <td>{{ e.room.name if e.room else e.mode }}</td>
+            <td>{% if e.project %}<a class="tag plain" href="{{ url_for('projects.detail', pid=e.project_id) }}">{{ e.project.job_no }}</a>{% else %}—{% endif %}</td>
+            <td class="sub" style="max-width:180px">{{ (e.attendees or '—')[:48] }}</td>
+            <td>{{ m.badge(e.status) }}{% if e.minutes %}<span class="sub">Minutes filed</span>{% endif %}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Minutes"
+                onclick='openMinutes({{ {"id": e.id, "title": e.title, "minutes": e.minutes, "status": e.status}|tojson|forceescape }})'>{{ m.icon('file-text') }}</button>
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("book-modal", {{ {
+                  "id": e.id, "title": e.title, "agenda": e.agenda,
+                  "meeting_date": e.meeting_date|date('%Y-%m-%d'),
+                  "start_time": e.start_time, "end_time": e.end_time,
+                  "room_id": e.room_id, "mode": e.mode, "meeting_type": e.meeting_type,
+                  "project_id": e.project_id, "status": e.status
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {{ m.delete_form(url_for('scheduling.delete', mid=e.id), 'Cancel and remove "' ~ e.title ~ '"?') }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No meetings', 'Nothing matches these filters.', 'Book a meeting', "openModal('book-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('book-modal', 'Meeting', 'Book a meeting', 'Edit meeting', 'wide') }}
+  <form method="post" action="{{ url_for('scheduling.book') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field full"><label>Title</label><input type="text" name="title" required></div>
+        <div class="field">
+          <label>Type</label>
+          <select name="meeting_type">{% for t in meeting_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Mode</label>
+          <select name="mode">{% for md in modes %}<option value="{{ md }}">{{ md }}</option>{% endfor %}</select>
+        </div>
+        <div class="field"><label>Date</label><input type="date" name="meeting_date" required value="{{ today|date('%Y-%m-%d') }}"></div>
+        <div class="field">
+          <label>Room</label>
+          <select name="room_id">
+            <option value="">No room</option>
+            {% for r in rooms %}<option value="{{ r.id }}">{{ r.name }} — seats {{ r.capacity }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Start</label>
+          <select name="start_time">{% for s in slots %}<option value="{{ s }}" {{ 'selected' if s == '10:00' }}>{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>End</label>
+          <select name="end_time">{% for s in slots %}<option value="{{ s }}" {{ 'selected' if s == '11:00' }}>{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field full">
+          <label>Against job</label>
+          <select name="project_id">
+            <option value="">Not job specific</option>
+            {% for p in projects %}<option value="{{ p.id }}">{{ p.job_no }} — {{ p.client_name[:44] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field full">
+          <label>Attendees</label>
+          <select name="attendees" multiple size="5">
+            {% for u in users %}<option value="{{ u.full_name }}">{{ u.full_name }} — {{ u.department }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">{% for s in ['Scheduled','Completed','Cancelled'] %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field full"><label>Agenda</label><textarea name="agenda" rows="2"></textarea></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('book-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save meeting</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+
+<div class="modal-bg" id="min-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <div><div class="eyebrow">Atmos ERP</div><h3 id="min-title">Minutes of meeting</h3></div>
+      <button class="icon-btn" type="button" onclick="closeModal('min-modal')">{{ m.icon('x') }}</button>
+    </div>
+    <form method="post" id="min-form">
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field full"><label>Minutes / decisions taken</label><textarea name="minutes" id="min-text" rows="7" placeholder="Points discussed, decisions and action owners"></textarea></div>
+          <div class="field">
+            <label>Status</label>
+            <select name="status" id="min-status">{% for s in ['Scheduled','Completed','Cancelled'] %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" onclick="closeModal('min-modal')">Cancel</button>
+        <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save minutes</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function openMinutes(data) {
+    document.getElementById('min-form').action = '/calendar/meetings/' + data.id + '/minutes';
+    document.getElementById('min-title').textContent = data.title;
+    document.getElementById('min-text').value = data.minutes || '';
+    document.getElementById('min-status').value = data.status || 'Scheduled';
+    document.getElementById('min-modal').classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+</script>
+{% endblock %}

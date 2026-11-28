@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Company settings{% endblock %}
+{% block crumb %}Administration <span class="sep">/</span> Settings{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Administration</div>
+    <h1>Company settings</h1>
+    <p>These values appear on report letterheads, CSV headers and throughout the interface.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('admin.users') }}">{{ m.icon('user-check') }} Users</a>
+    <a class="btn" href="{{ url_for('admin.activity') }}">{{ m.icon('activity') }} Activity log</a>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('User accounts', stats.users, 'Provisioned on the system') }}
+  {{ m.kpi('Jobs', stats.projects, 'In the project register', 't') }}
+  {{ m.kpi('Tasks', stats.tasks, 'Created to date', 'v') }}
+  {{ m.kpi('Audit entries', stats.log_entries, 'In the activity log', 'g') }}
+</div>
+
+<div class="grid g-2-1">
+  <form method="post" action="{{ url_for('admin.settings_view') }}">
+    <div class="card">
+      <div class="card-head">
+        <h3>Settings</h3>
+        <span class="sub">{{ settings_rows|length }} keys</span>
+      </div>
+      <div class="card-body">
+        <div class="form-grid">
+          {% for s in settings_rows %}
+          <div class="field {{ 'full' if s.key in ['company_address', 'company_name', 'company_tagline'] }}">
+            <label for="set-{{ s.key }}">{{ s.key.replace('_', ' ') }}</label>
+            {% if s.key == 'company_address' %}
+              <textarea id="set-{{ s.key }}" name="setting_{{ s.key }}" rows="2">{{ s.value }}</textarea>
+            {% else %}
+              <input id="set-{{ s.key }}" type="text" name="setting_{{ s.key }}" value="{{ s.value }}">
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="card-foot">
+        <span class="sub">Changes take effect immediately across the system.</span>
+        <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save settings</button>
+      </div>
+    </div>
+  </form>
+
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h3>Letterhead preview</h3></div>
+      <div class="card-body" style="text-align:center">
+        <img src="{{ url_for('static', filename='img/logo.jpeg') }}" alt="Atmos Power"
+             style="max-width:170px;margin-bottom:12px">
+        <div style="font-family:var(--cond);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)">
+          {{ settings.get('company_tagline', 'Committed to the Environment') }}
+        </div>
+        <p style="font-size:12.4px;color:var(--muted);margin-top:10px;line-height:1.6">
+          {{ settings.get('company_address', '') }}
+        </p>
+        <p style="font-size:12.4px;margin-top:8px">
+          <a href="{{ settings.get('company_website', 'https://www.atmospower.in/') }}" target="_blank" rel="noopener">
+            {{ settings.get('company_website', 'https://www.atmospower.in/') }}
+          </a>
+        </p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Housekeeping</h3></div>
+      <div class="card-body">
+        <p style="font-size:12.8px;color:var(--muted);line-height:1.65">
+          The database lives in <code class="mono">atmos_erp.db</code> alongside the application.
+          Copy that single file to take a backup; restoring is just as simple. Delete it and restart
+          the app to rebuild a fresh, seeded database.
+        </p>
+        <div class="stat-line"><span>Database engine</span><b>SQLite</b></div>
+        <div class="stat-line"><span>Audit entries held</span><b>{{ stats.log_entries }}</b></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

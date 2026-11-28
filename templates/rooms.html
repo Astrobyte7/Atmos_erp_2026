@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Meeting rooms{% endblock %}
+{% block crumb %}<a href="{{ url_for('scheduling.calendar_view') }}">Calendar</a> <span class="sep">/</span> Rooms{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Workplace</div>
+    <h1>Meeting rooms</h1>
+    <p>Room master and what each room is doing today, {{ today|date }}.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('scheduling.calendar_view') }}">{{ m.icon('calendar') }} Calendar</a>
+    {% if current_user.is_admin %}
+      <button class="btn btn-primary" onclick="openModal('room-modal')">{{ m.icon('plus') }} Add room</button>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid g-3">
+  {% for r in rooms %}
+    {% set booked = todays.get(r.id, []) %}
+    <div class="card">
+      <div class="card-head">
+        <h3>{{ r.name }}</h3>
+        {% if r.is_active %}
+          <span class="badge {{ 'b-amber' if booked else 'b-green' }}">{{ 'Booked today' if booked else 'Free today' }}</span>
+        {% else %}
+          <span class="badge b-grey">Out of service</span>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        <div class="spec-list" style="margin-top:0;margin-bottom:14px">
+          <div class="spec"><span class="k">Seats</span><span class="v mono">{{ r.capacity }}</span></div>
+          <div class="spec"><span class="k">Location</span><span class="v">{{ r.location or '—' }}</span></div>
+          <div class="spec" style="grid-column:1/-1"><span class="k">Facilities</span><span class="v">{{ r.facilities or '—' }}</span></div>
+        </div>
+
+        {% if booked %}
+          <div class="list-rows">
+            {% for e in booked|sort(attribute='start_time') %}
+            <div class="list-row">
+              <span class="lead"><b>{{ e.title[:38] }}</b><span>{{ e.meeting_type }}</span></span>
+              <span class="when">{{ e.start_time }}<br>{{ e.end_time }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p style="font-size:12.6px;color:var(--muted)">Nothing booked for today.</p>
+        {% endif %}
+      </div>
+      {% if current_user.is_admin %}
+      <div class="card-foot">
+        <button class="btn btn-sm" onclick='editRow("room-modal", {{ {
+          "id": r.id, "name": r.name, "capacity": r.capacity,
+          "location": r.location, "facilities": r.facilities, "is_active": r.is_active
+        }|tojson|forceescape }})'>{{ m.icon('edit') }} Edit room</button>
+      </div>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="card"><div class="card-body">
+      {{ m.empty_state('No rooms', 'Add the first meeting room to start taking bookings.') }}
+    </div></div>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block modals %}
+{% if current_user.is_admin %}
+{{ m.modal_start('room-modal', 'Meeting room', 'Add a meeting room', 'Edit room') }}
+  <form method="post" action="{{ url_for('scheduling.save_room') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field full"><label>Room name</label><input type="text" name="name" required placeholder="Boardroom"></div>
+        <div class="field"><label>Seating capacity</label><input type="number" name="capacity" value="8" class="mono-in"></div>
+        <div class="field"><label>Location</label><input type="text" name="location" placeholder="First floor, admin block"></div>
+        <div class="field full"><label>Facilities</label><input type="text" name="facilities" placeholder="Projector, video conference, whiteboard"></div>
+        <div class="field full" style="flex-direction:row;align-items:center;gap:8px">
+          <input type="checkbox" name="is_active" id="room-active" checked style="width:auto;height:auto">
+          <label for="room-active" style="letter-spacing:0;text-transform:none;font-size:13px;font-family:var(--sans);color:var(--ink)">Available for booking</label>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('room-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save room</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endif %}
+{% endblock %}

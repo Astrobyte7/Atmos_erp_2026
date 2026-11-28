@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Announcements{% endblock %}
+{% block crumb %}Announcements{% endblock %}
+
+{% set CAT_TONE = {
+  'Urgent': 'b-red', 'Safety': 'b-red', 'Policy': 'b-violet',
+  'Holiday': 'b-green', 'Achievement': 'b-green',
+  'Maintenance': 'b-amber', 'General': 'b-blue'
+} %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Noticeboard</div>
+    <h1>Announcements</h1>
+    <p>
+      {% if can_post %}
+        Publish notices to the whole company or to a single department, with a publish date and an expiry.
+      {% else %}
+        Notices from management, newest first. Pinned items stay at the top.
+      {% endif %}
+    </p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('announcements.export_csv') }}">{{ m.icon('download') }} CSV</a>
+    {% if can_post %}
+      <button class="btn btn-primary" onclick="newAnnouncement()">{{ m.icon('plus') }} New announcement</button>
+    {% endif %}
+  </div>
+</div>
+
+{% if can_post %}
+<div class="kpi-rail">
+  {{ m.kpi('Live now', summary.live, 'Visible to staff', 'g') }}
+  {{ m.kpi('Pinned', summary.pinned, 'Held at the top', 'v') }}
+  {{ m.kpi('Scheduled', summary.scheduled, 'Go live on a future date', 't') }}
+  {{ m.kpi('Urgent', summary.urgent, 'Flagged urgent', 'r' if summary.urgent else 'g') }}
+  {{ m.kpi('Expired', summary.expired, 'Past their end date', 'a') }}
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="Title or message text">
+    </div>
+    <div class="field">
+      <label>Category</label>
+      <select name="category">
+        <option value="">All categories</option>
+        {% for c in categories %}<option value="{{ c }}" {{ 'selected' if f.get('category') == c }}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>State</label>
+      <select name="state">
+        <option value="">Any state</option>
+        {% for s in ['Live','Scheduled','Expired','Archived'] %}
+          <option value="{{ s }}" {{ 'selected' if f.get('state') == s }}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('announcements.index') }}">Reset</a>
+  </form>
+</div>
+{% endif %}
+
+{% if rows %}
+<div class="notice-list">
+  {% for a in rows %}
+  <article class="notice {{ 'pinned' if a.is_pinned }} {{ 'urgent' if a.priority == 'Urgent' }} {{ 'muted' if a.state in ['Expired','Archived'] }}">
+    <div class="notice-top">
+      <div class="notice-tags">
+        {% if a.is_pinned %}<span class="badge b-violet">{{ m.icon('check') }} Pinned</span>{% endif %}
+        <span class="badge {{ CAT_TONE.get(a.category, 'b-grey') }}">{{ a.category }}</span>
+        {% if a.priority != 'Normal' %}
+          <span class="badge {{ 'b-red' if a.priority == 'Urgent' else 'b-amber' }}">{{ a.priority }}</span>
+        {% endif %}
+        <span class="badge b-grey">{{ 'Everyone' if a.audience == 'All' else a.audience }}</span>
+        {% if can_post and a.state != 'Live' %}<span class="badge b-amber">{{ a.state }}</span>{% endif %}
+      </div>
+      {% if can_post %}
+      <div class="notice-actions">
+        <form method="post" action="{{ url_for('announcements.toggle_pin', aid=a.id) }}" style="display:inline">
+          <button class="btn btn-sm btn-icon" type="submit" title="{{ 'Unpin' if a.is_pinned else 'Pin to top' }}">{{ m.icon('arrow-right') }}</button>
+        </form>
+        <button class="btn btn-sm btn-icon" title="Edit"
+          onclick='editRow("ann-modal", {{ {
+            "id": a.id, "title": a.title, "body": a.body, "category": a.category,
+            "priority": a.priority, "audience": a.audience,
+            "publish_from": a.publish_from|date('%Y-%m-%d'),
+            "expires_on": a.expires_on|date('%Y-%m-%d'),
+            "is_pinned": a.is_pinned, "is_active": a.is_active
+          }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+        <form method="post" action="{{ url_for('announcements.toggle_archive', aid=a.id) }}" style="display:inline">
+          <button class="btn btn-sm btn-icon" type="submit" title="{{ 'Restore' if not a.is_active else 'Archive' }}">
+            {{ m.icon('refresh' if not a.is_active else 'x') }}
+          </button>
+        </form>
+        {% if current_user.is_admin %}
+          {{ m.delete_form(url_for('announcements.delete', aid=a.id), 'Delete the announcement "' ~ a.title ~ '"?') }}
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    <h3>{{ a.title }}</h3>
+    <div class="notice-body">{{ a.body|replace('\n', '<br>')|safe }}</div>
+
+    <div class="notice-foot">
+      <span class="avatar" style="width:22px;height:22px;font-size:9px">{{ a.author.initials if a.author else 'AP' }}</span>
+      <span>{{ a.author.full_name if a.author else 'Atmos Power' }}</span>
+      <span class="sep">·</span>
+      <span>{{ a.publish_from|date('%d %b %Y') }}</span>
+      {% if a.expires_on %}
+        <span class="sep">·</span>
+        <span>until {{ a.expires_on|date('%d %b %Y') }}</span>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card"><div class="card-body">
+  {% if can_post %}
+    {{ m.empty_state('Nothing on the board', 'Publish the first notice and it will appear on everyone dashboard.', 'New announcement', 'newAnnouncement()') }}
+  {% else %}
+    {{ m.empty_state('Nothing on the board', 'There are no notices for you right now.') }}
+  {% endif %}
+</div></div>
+{% endif %}
+{% endblock %}
+
+{% block modals %}
+{% if can_post %}
+{{ m.modal_start('ann-modal', 'Announcement', 'New announcement', 'Edit announcement', 'wide') }}
+  <form method="post" action="{{ url_for('announcements.save') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field full">
+          <label>Title</label>
+          <input type="text" name="title" required placeholder="Diwali holiday schedule 2026">
+        </div>
+        <div class="field full">
+          <label>Message</label>
+          <textarea name="body" rows="6" required placeholder="Write the notice as you want people to read it. Line breaks are kept."></textarea>
+        </div>
+
+        <div class="form-sect">Who and how prominent</div>
+        <div class="field">
+          <label>Category</label>
+          <select name="category">{% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Priority</label>
+          <select name="priority">{% for p in priorities %}<option value="{{ p }}">{{ p }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Audience</label>
+          <select name="audience">
+            <option value="All">Everyone</option>
+            {% for d in departments %}<option value="{{ d }}">{{ d }} only</option>{% endfor %}
+          </select>
+        </div>
+
+        <div class="form-sect">When it runs</div>
+        <div class="field">
+          <label>Publish from</label>
+          <input type="date" name="publish_from" value="{{ today|date('%Y-%m-%d') }}">
+          <span class="hint">A future date keeps it hidden until then.</span>
+        </div>
+        <div class="field">
+          <label>Expires on</label>
+          <input type="date" name="expires_on">
+          <span class="hint">Leave blank to keep it up indefinitely.</span>
+        </div>
+        <div class="field" style="flex-direction:row;align-items:center;gap:8px;padding-top:16px">
+          <input type="checkbox" name="is_pinned" id="a-pin" style="width:auto;height:auto">
+          <label for="a-pin" style="letter-spacing:0;text-transform:none;font-size:13px;font-family:var(--sans);color:var(--ink)">Pin to the top</label>
+        </div>
+        <div class="field" style="flex-direction:row;align-items:center;gap:8px;padding-top:16px">
+          <input type="checkbox" name="is_active" id="a-active" checked style="width:auto;height:auto">
+          <label for="a-active" style="letter-spacing:0;text-transform:none;font-size:13px;font-family:var(--sans);color:var(--ink)">Active</label>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('ann-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Publish</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function newAnnouncement() {
+    openModal('ann-modal');
+    var f = document.querySelector('#ann-modal form');
+    if (f) {
+      f.querySelector('[name=is_active]').checked = true;
+      f.querySelector('[name=publish_from]').value = new Date().toISOString().slice(0, 10);
+    }
+  }
+</script>
+{% endblock %}

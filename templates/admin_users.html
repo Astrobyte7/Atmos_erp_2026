@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}User management{% endblock %}
+{% block crumb %}Administration <span class="sep">/</span> Users{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Administration</div>
+    <h1>User management</h1>
+    <p>Issue login IDs and passwords, set the access level and deactivate accounts when people move on.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('admin.activity') }}">{{ m.icon('activity') }} Activity log</a>
+    <a class="btn" href="{{ url_for('admin.settings_view') }}">{{ m.icon('settings') }} Settings</a>
+    <button class="btn btn-primary" onclick="openModal('user-modal')">{{ m.icon('plus') }} Create user</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Total accounts', summary.total, 'On the system') }}
+  {{ m.kpi('Administrators', summary.admins, 'Full access', 'v') }}
+  {{ m.kpi('Managers', summary.managers, 'Can approve leave', 't') }}
+  {{ m.kpi('Employees', summary.employees, 'Standard access', 'g') }}
+  {{ m.kpi('Deactivated', summary.inactive, 'Cannot sign in', 'r' if summary.inactive else 'g') }}
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="card-body" style="display:flex;gap:14px;align-items:flex-start">
+    <span style="color:var(--steel);flex:none">{{ m.icon('info') }}</span>
+    <p style="font-size:12.8px;color:var(--muted);line-height:1.65;margin:0">
+      <b style="color:var(--ink)">Access levels.</b>
+      An <b>employee</b> sees every operational module and can create records, but cannot delete
+      master data. A <b>manager</b> additionally approves leave. An <b>administrator</b> can delete
+      records, provision users and change company settings. New users are asked to change their
+      password at first sign-in when you tick that box.
+    </p>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="Name, login ID, employee code or email">
+    </div>
+    <div class="field">
+      <label>Role</label>
+      <select name="role">
+        <option value="">All roles</option>
+        {% for r in roles %}<option value="{{ r }}" {{ 'selected' if f.get('role') == r }}>{{ r }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Department</label>
+      <select name="department">
+        <option value="">All departments</option>
+        {% for d in departments %}<option value="{{ d }}" {{ 'selected' if f.get('department') == d }}>{{ d }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('admin.users') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Accounts <span class="sub">(<span id="row-count">{{ users|length }}</span> shown)</span></h3>
+    <span class="sub">Never share passwords over unsecured channels</span>
+  </div>
+  <div class="card-body tight">
+    {% if users %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th class="sortable">Login ID</th><th class="sortable">Employee</th><th class="sortable">Emp code</th>
+              <th class="sortable">Department</th><th>Designation</th><th>Contact</th>
+              <th class="sortable">Role</th><th class="sortable">Status</th><th>Last sign-in</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+          <tr>
+            <td><span class="tag">{{ u.username }}</span></td>
+            <td class="strong">
+              <span style="display:inline-flex;align-items:center;gap:8px">
+                <span class="avatar" style="width:24px;height:24px;font-size:9.5px">{{ u.initials }}</span>
+                {{ u.full_name }}
+              </span>
+            </td>
+            <td class="num-mono">{{ u.emp_code or '—' }}</td>
+            <td>{{ u.department or '—' }}</td>
+            <td class="sub">{{ u.designation or '—' }}</td>
+            <td class="sub">{{ u.phone or '' }}{% if u.email %}<span class="sub">{{ u.email }}</span>{% endif %}</td>
+            <td><span class="badge {{ 'b-violet' if u.role == 'admin' else ('b-blue' if u.role == 'manager' else 'b-grey') }}">{{ u.role }}</span></td>
+            <td>
+              {{ m.badge('Active' if u.is_active else 'On Hold') }}
+              {% if u.must_change_password %}<span class="sub">Must reset password</span>{% endif %}
+            </td>
+            <td class="num-mono">{{ u.last_login.strftime('%d %b %y %H:%M') if u.last_login else 'Never' }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Reset password"
+                onclick='openReset({{ {"id": u.id, "name": u.full_name, "username": u.username}|tojson|forceescape }})'>{{ m.icon('key') }}</button>
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("user-modal", {{ {
+                  "id": u.id, "username": u.username, "emp_code": u.emp_code,
+                  "full_name": u.full_name, "email": u.email, "phone": u.phone,
+                  "role": u.role, "department": u.department,
+                  "designation": u.designation, "location": u.location,
+                  "date_of_joining": u.date_of_joining|date('%Y-%m-%d'),
+                  "is_active": u.is_active
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {% if u.id != current_user.id %}
+              <form method="post" action="{{ url_for('admin.toggle_user', uid=u.id) }}" style="display:inline">
+                <button class="btn btn-sm btn-icon" type="submit" title="{{ 'Deactivate' if u.is_active else 'Activate' }}">
+                  {{ m.icon('x' if u.is_active else 'check') }}
+                </button>
+              </form>
+              {% if u.username != 'Admin' %}
+                {{ m.delete_form(url_for('admin.delete_user', uid=u.id), 'Delete the account for ' ~ u.full_name ~ '? This cannot be undone.') }}
+              {% endif %}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No accounts match', 'Adjust the filters, or create a new user.', 'Create user', "openModal('user-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('user-modal', 'User account', 'Create a user account', 'Edit user account', 'wide') }}
+  <form method="post" action="{{ url_for('admin.save_user') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-sect">Credentials</div>
+        <div class="field">
+          <label>Login ID</label>
+          <input type="text" name="username" class="mono-in" required placeholder="rpatel" autocomplete="off">
+          <span class="hint">This is what the person types on the sign-in screen.</span>
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input type="text" name="password" class="mono-in" placeholder="Minimum 6 characters" autocomplete="new-password">
+          <span class="hint">Leave blank when editing to keep the existing password.</span>
+        </div>
+        <div class="field">
+          <label>Access level</label>
+          <select name="role">{% for r in roles %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select>
+        </div>
+        <div class="field" style="flex-direction:row;align-items:center;gap:8px;padding-top:16px">
+          <input type="checkbox" name="must_change" id="u-must" style="width:auto;height:auto">
+          <label for="u-must" style="letter-spacing:0;text-transform:none;font-size:13px;font-family:var(--sans);color:var(--ink)">Force password change at next sign-in</label>
+        </div>
+
+        <div class="form-sect">Employee details</div>
+        <div class="field full"><label>Full name</label><input type="text" name="full_name" required></div>
+        <div class="field"><label>Employee code</label><input type="text" name="emp_code" class="mono-in" placeholder="AP-032"></div>
+        <div class="field">
+          <label>Department</label>
+          <select name="department">
+            <option value="">Not set</option>
+            {% for d in departments %}<option value="{{ d }}">{{ d }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field"><label>Designation</label><input type="text" name="designation" placeholder="Project Engineer"></div>
+        <div class="field"><label>Location</label><input type="text" name="location" value="Ahmedabad"></div>
+        <div class="field"><label>Email</label><input type="email" name="email"></div>
+        <div class="field"><label>Phone</label><input type="text" name="phone" class="mono-in"></div>
+        <div class="field"><label>Date of joining</label><input type="date" name="date_of_joining"></div>
+        <div class="field" style="flex-direction:row;align-items:center;gap:8px;padding-top:16px">
+          <input type="checkbox" name="is_active" id="u-active" checked style="width:auto;height:auto">
+          <label for="u-active" style="letter-spacing:0;text-transform:none;font-size:13px;font-family:var(--sans);color:var(--ink)">Account active</label>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('user-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save user</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+
+<div class="modal-bg" id="reset-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <div><div class="eyebrow">Administration</div><h3 id="reset-title">Reset password</h3></div>
+      <button class="icon-btn" type="button" onclick="closeModal('reset-modal')">{{ m.icon('x') }}</button>
+    </div>
+    <form method="post" id="reset-form">
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field full">
+            <label>New password</label>
+            <input type="text" name="new_password" class="mono-in" required minlength="6" placeholder="Minimum 6 characters">
+            <span class="hint">The user will be asked to change this at their next sign-in. Hand it over in person or by a secure channel.</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" onclick="closeModal('reset-modal')">Cancel</button>
+        <button class="btn btn-primary" type="submit">{{ m.icon('key') }} Reset password</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function openReset(data) {
+    var f = document.getElementById('reset-form');
+    f.action = '/admin/users/' + data.id + '/reset';
+    f.reset();
+    document.getElementById('reset-title').textContent = 'Reset password — ' + data.name;
+    document.getElementById('reset-modal').classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+</script>
+{% endblock %}

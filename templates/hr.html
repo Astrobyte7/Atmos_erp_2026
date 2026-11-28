@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Human Resources{% endblock %}
+{% block crumb %}Human Resources{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">People</div>
+    <h1>Human resources</h1>
+    <p>Headcount, today's attendance position and leave awaiting approval.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('hr.attendance') }}">{{ m.icon('user-check') }} Mark attendance</a>
+    <a class="btn" href="{{ url_for('hr.leaves') }}">{{ m.icon('calendar') }} Leave register</a>
+    <a class="btn" href="{{ url_for('hr.export_csv') }}">{{ m.icon('download') }} CSV</a>
+    <button class="btn btn-primary" onclick="openModal('leave-modal')">{{ m.icon('plus') }} Apply for leave</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Headcount', summary.headcount, 'Active employees') }}
+  {{ m.kpi('Present today', summary.present, 'Including site duty and half days', 'g') }}
+  {{ m.kpi('On site duty', summary.site_duty, 'Deployed away from the works', 't') }}
+  {{ m.kpi('On leave', summary.on_leave, 'Approved absence today', 'v') }}
+  {{ m.kpi('Absent', summary.absent, 'Unmarked or absent', 'r' if summary.absent else 'g') }}
+  {{ m.kpi('Leave to approve', summary.pending_leaves, 'Waiting on a manager', 'a' if summary.pending_leaves else 'g') }}
+</div>
+
+<div class="grid g-2-1" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Attendance trend</h3><span class="sub">Last 14 days · people present</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="line" data-height="210" data-colour="#4E9A2F"
+           data-chart='{{ trend|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Headcount by department</h3></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="donut" data-size="168" data-centre-label="Employees"
+           data-chart='{{ dept_chart|tojson }}'></div>
+    </div>
+  </div>
+</div>
+
+{% if pending_leaves %}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head">
+    <h3>Leave awaiting approval</h3>
+    <a class="btn btn-sm" href="{{ url_for('hr.leaves', status='Pending') }}">Leave register</a>
+  </div>
+  <div class="card-body tight">
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Employee</th><th>Type</th><th>From</th><th>To</th><th class="num">Days</th><th>Reason</th><th class="row-actions"></th></tr></thead>
+        <tbody>
+          {% for l in pending_leaves %}
+          <tr>
+            <td class="strong">{{ l.user.full_name if l.user }}<span class="sub">{{ l.user.department if l.user }}</span></td>
+            <td>{{ l.leave_type }}</td>
+            <td class="num-mono">{{ l.from_date|date }}</td>
+            <td class="num-mono">{{ l.to_date|date }}</td>
+            <td class="num num-mono">{{ l.days }}</td>
+            <td class="sub" style="max-width:280px">{{ l.reason }}</td>
+            <td class="row-actions">
+              {% if current_user.role in ['admin','manager'] %}
+              <form method="post" action="{{ url_for('hr.decide_leave', lid=l.id, decision='approve') }}" style="display:inline">
+                <button class="btn btn-sm btn-green" type="submit">{{ m.icon('check') }} Approve</button>
+              </form>
+              <form method="post" action="{{ url_for('hr.decide_leave', lid=l.id, decision='reject') }}" style="display:inline">
+                <button class="btn btn-sm btn-danger" type="submit">{{ m.icon('x') }} Reject</button>
+              </form>
+              {% else %}<span class="sub">Pending manager</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Department</label>
+      <select name="department">
+        <option value="">All departments</option>
+        {% for d in depts %}<option value="{{ d }}" {{ 'selected' if f.get('department') == d }}>{{ d }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('hr.index') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Employee directory <span class="sub">(<span id="row-count">{{ users|length }}</span> shown)</span></h3>
+    <span class="sub">Status as on {{ today|date }}</span>
+  </div>
+  <div class="card-body tight">
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th class="sortable">Emp code</th><th class="sortable">Name</th><th class="sortable">Department</th>
+              <th>Designation</th><th>Contact</th><th class="sortable">Joined</th>
+              <th class="sortable">Today</th><th>In / Out</th><th class="num">Hours</th>
+              <th>Work location</th><th>Access</th></tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+          {% set a = todays.get(u.id) %}
+          <tr>
+            <td><span class="tag plain">{{ u.emp_code or '—' }}</span></td>
+            <td class="strong">
+              <span style="display:inline-flex;align-items:center;gap:8px">
+                <span class="avatar" style="width:24px;height:24px;font-size:9.5px">{{ u.initials }}</span>
+                {{ u.full_name }}
+              </span>
+            </td>
+            <td>{{ u.department or '—' }}</td>
+            <td>{{ u.designation or '—' }}</td>
+            <td class="sub">{{ u.phone or '' }}{% if u.email %}<span class="sub">{{ u.email }}</span>{% endif %}</td>
+            <td class="num-mono">{{ u.date_of_joining|date }}</td>
+            <td>{{ m.badge(a.status) if a else '<span class="badge b-grey">Not marked</span>'|safe }}</td>
+            <td class="num-mono">{{ (a.in_time or '—') ~ ' – ' ~ (a.out_time or '…') if a and a.in_time else '—' }}</td>
+            <td class="num num-mono">{{ a.hours_worked if a and a.hours_worked is not none else '—' }}</td>
+            <td class="sub">{{ a.work_location if a else '—' }}</td>
+            <td><span class="badge {{ 'b-violet' if u.role == 'admin' else ('b-blue' if u.role == 'manager' else 'b-grey') }}">{{ u.role }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('leave-modal', 'Leave application', 'Apply for leave', 'Edit application') }}
+  <form method="post" action="{{ url_for('hr.save_leave') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        {% if current_user.is_admin %}
+        <div class="field full">
+          <label>Employee</label>
+          <select name="user_id">
+            <option value="">Myself</option>
+            {% for u in users %}<option value="{{ u.id }}">{{ u.full_name }} — {{ u.department }}</option>{% endfor %}
+          </select>
+        </div>
+        {% endif %}
+        <div class="field full">
+          <label>Leave type</label>
+          <select name="leave_type">{% for t in leave_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select>
+        </div>
+        <div class="field"><label>From</label><input type="date" name="from_date" required></div>
+        <div class="field"><label>To</label><input type="date" name="to_date" required></div>
+        <div class="field full"><label>Reason</label><textarea name="reason" rows="2" required></textarea></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('leave-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Submit application</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

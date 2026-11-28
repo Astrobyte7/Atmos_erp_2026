@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ a.asset_code }} · {{ a.name }}{% endblock %}
+{% block crumb %}<a href="{{ url_for('assets.index') }}">Assets</a> <span class="sep">/</span> {{ a.asset_code }}{% endblock %}
+
+{% block content %}
+<div class="detail-head">
+  <div class="row">
+    <div>
+      <div class="eyebrow">Asset file · {{ a.category or 'Uncategorised' }}</div>
+      <h1>{{ a.name }}</h1>
+      <p style="color:var(--muted);font-size:13px">{{ a.make_model or 'Make and model not recorded' }}{{ ' · Serial ' ~ a.serial_no if a.serial_no }}</p>
+      <div class="meta">
+        <span class="tag">{{ a.asset_code }}</span>
+        {{ m.badge(a.status) }}
+        {{ m.badge(a.condition) }}
+        {% if a.warranty_upto and a.warranty_upto >= today %}<span class="badge b-green">In warranty</span>{% endif %}
+        {% if a.next_service and a.next_service <= today %}<span class="badge b-red">Service overdue</span>{% endif %}
+      </div>
+    </div>
+    <div class="page-actions" style="align-items:flex-start">
+      <button class="btn btn-sm" onclick='editRow("asset-modal", {{ {
+        "id": a.id, "asset_code": a.asset_code, "name": a.name,
+        "category": a.category, "make_model": a.make_model, "serial_no": a.serial_no,
+        "purchase_date": a.purchase_date|date('%Y-%m-%d'),
+        "useful_life": a.useful_life,
+        "location": a.location, "assigned_to": a.assigned_to,
+        "project_id": a.project_id, "status": a.status, "condition": a.condition,
+        "warranty_upto": a.warranty_upto|date('%Y-%m-%d'),
+        "next_service": a.next_service|date('%Y-%m-%d'), "remarks": a.remarks
+      }|tojson|forceescape }})'>{{ m.icon('edit') }} Edit</button>
+      <button class="btn btn-sm btn-primary" onclick="openModal('log-modal')">{{ m.icon('tool') }} Log maintenance</button>
+    </div>
+  </div>
+
+  <div class="spec-list">
+    <div class="spec"><span class="k">Purchased</span><span class="v mono">{{ a.purchase_date|date }}</span></div>
+    <div class="spec"><span class="k">Useful life</span><span class="v mono">{{ a.useful_life }} years</span></div>
+    <div class="spec"><span class="k">Warranty upto</span><span class="v mono">{{ a.warranty_upto|date }}</span></div>
+    <div class="spec"><span class="k">Location</span><span class="v">{{ a.location or '—' }}</span></div>
+    <div class="spec"><span class="k">Custodian</span><span class="v">{{ a.holder.full_name if a.holder else 'Unassigned' }}</span></div>
+    <div class="spec"><span class="k">Deployed on</span><span class="v">{{ a.project.job_no if a.project else 'Works' }}</span></div>
+    <div class="spec"><span class="k">Next service</span><span class="v mono">{{ a.next_service|date }}</span></div>
+    <div class="spec"><span class="k">Maintenance entries</span><span class="v mono">{{ logs|length }}</span></div>
+    <div class="spec" style="grid-column:1/-1"><span class="k">Remarks</span><span class="v">{{ a.remarks or '—' }}</span></div>
+  </div>
+</div>
+
+<div class="grid g-2-1" style="margin-bottom:16px">
+  <div class="card" id="logs">
+    <div class="card-head">
+      <h3>Maintenance history</h3>
+      <button class="btn btn-sm btn-primary" onclick="openModal('log-modal')">{{ m.icon('plus') }} Add entry</button>
+    </div>
+    <div class="card-body tight">
+      {% if logs %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Date</th><th>Type</th><th>Work carried out</th><th>Done by</th><th>Next due</th></tr></thead>
+          <tbody>
+            {% for l in logs %}
+            <tr>
+              <td class="num-mono">{{ l.log_date|date }}</td>
+              <td>{{ l.log_type }}</td>
+              <td class="strong" style="max-width:320px">{{ l.description }}</td>
+              <td>{{ l.done_by or '—' }}</td>
+              <td class="num-mono">{{ l.next_due|date }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ m.empty_state('No maintenance recorded', 'Log services, calibrations and breakdowns to build a cost history.', 'Add entry', "openModal('log-modal')") }}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Maintenance by type</h3><span class="sub">Entries logged</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="bar" data-height="220" data-colour="#D89A16"
+           data-chart='{{ spend_chart|tojson }}'></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{% include "_asset_modal.html" %}
+
+{{ m.modal_start('log-modal', 'Maintenance entry', 'Log maintenance', 'Log maintenance') }}
+  <form method="post" action="{{ url_for('assets.save_log', aid=a.id) }}">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field"><label>Date</label><input type="date" name="log_date" value="{{ today|date('%Y-%m-%d') }}"></div>
+        <div class="field">
+          <label>Type</label>
+          <select name="log_type">{% for t in log_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select>
+        </div>
+        <div class="field full"><label>Work carried out</label><textarea name="description" rows="2" required placeholder="Replaced hydraulic seals and topped up oil"></textarea></div>
+        <div class="field"><label>Done by</label><input type="text" name="done_by" placeholder="In-house / vendor name"></div>
+        <div class="field full">
+          <label>Next service due</label>
+          <input type="date" name="next_due">
+          <span class="hint">Setting this updates the asset's next service date.</span>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('log-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save entry</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

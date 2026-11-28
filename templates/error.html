@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ code }} · ATMOS ERP</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/logo.jpeg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/atmos.css') }}">
+</head>
+<body>
+  <div class="error-shell">
+    <img src="{{ url_for('static', filename='img/logo.jpeg') }}" alt="Atmos Power">
+    <div class="code">{{ code }}</div>
+    <h1>{{ title }}</h1>
+    <p>{{ message }}</p>
+    <div class="page-actions" style="justify-content:center">
+      <a class="btn" href="javascript:history.back()">Go back</a>
+      <a class="btn btn-primary" href="{{ url_for('dashboard.home') }}">Return to dashboard</a>
+    </div>
+  </div>
+</body>
+</html>

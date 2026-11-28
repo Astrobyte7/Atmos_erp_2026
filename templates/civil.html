@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Civil Work{% endblock %}
+{% block crumb %}Civil Work{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Plant build</div>
+    <h1>Civil work</h1>
+    <p>Digester and tank construction, activity by activity, from excavation through to backfilling.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('build.export_civil', **f) }}">{{ m.icon('download') }} CSV</a>
+    <button class="btn btn-primary" onclick="openModal('civil-modal')">{{ m.icon('plus') }} Add activity</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Activities', summary.activities, 'Matching filters') }}
+  {{ m.kpi('Completed', summary.completed, 'Signed off', 'g') }}
+  {{ m.kpi('In progress', summary.running, 'Work under way', 't') }}
+  {{ m.kpi('Delayed', summary.delayed, 'Past planned finish', 'r' if summary.delayed else 'g') }}
+  {{ m.kpi('Average progress', summary.progress, 'Across listed activities', '', '%') }}
+</div>
+
+<div class="grid g-2-1" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head">
+      <h3>Progress by activity</h3>
+      <span class="sub">Average across all listed structures</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="hbar" data-label-width="168" data-suffix="%"
+           data-max="100" data-row-height="27" data-chart='{{ chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>The standard sequence</h3></div>
+    <div class="card-body">
+      <p style="font-size:12.8px;color:var(--muted);line-height:1.65">
+        Every digester follows the same eight steps. Each one has to finish before the next can
+        start, so a slip early in the sequence pushes everything behind it. Use
+        <b style="color:var(--ink)">Add standard sequence</b> to drop all eight onto a new job at once.
+      </p>
+      <div class="note-list">
+        {% for a in default_civil %}
+          <div class="note"><b>{{ loop.index }}. {{ a }}</b></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Job</label>
+      <select name="project_id">
+        <option value="">All jobs</option>
+        {% for p in projects %}
+          <option value="{{ p.id }}" {{ 'selected' if f.get('project_id')|string == p.id|string }}>
+            {{ p.job_no }} — {{ p.client_name[:38] }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Structure</label>
+      <select name="structure">
+        <option value="">All structures</option>
+        {% for s in structures %}<option value="{{ s }}" {{ 'selected' if f.get('structure') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select name="status">
+        <option value="">Any status</option>
+        {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('build.civil') }}">Reset</a>
+  </form>
+</div>
+
+{% if f.get('project_id') %}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-body" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+    <span style="color:var(--steel)">{{ m.icon('info') }}</span>
+    <span style="font-size:12.8px;color:var(--muted)">Start a structure with the standard eight-step digester sequence:</span>
+    <form method="post" action="{{ url_for('build.seed_civil', pid=f.get('project_id')) }}"
+          style="display:flex;gap:8px;align-items:center">
+      <select name="structure" style="height:32px;font-size:12.5px;padding:0 10px">
+        {% for s in structures %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm btn-green" type="submit">{{ m.icon('plus') }} Add standard sequence</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{% for g in groups %}
+<div class="card" style="margin-bottom:16px">
+  <div class="card-head">
+    <h3>
+      {{ g.structure }}
+      <span class="sub">{{ g.project.job_no if g.project }} · {{ g.project.client_name[:36] if g.project }}</span>
+    </h3>
+    <div style="display:flex;gap:12px;align-items:center">
+      <span class="sub">{{ g.done }} of {{ g.total }} complete</span>
+      <div style="min-width:150px">{{ m.progress(g.progress) }}</div>
+    </div>
+  </div>
+  <div class="card-body tight">
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th style="width:38px">SN</th><th>Activity</th><th>Contractor</th>
+              <th>Planned</th><th>Actual</th><th style="width:130px">Progress</th>
+              <th>Status</th><th>Remarks</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for c in g.activities %}
+          <tr>
+            <td class="num-mono">{{ c.sn }}</td>
+            <td class="strong">{{ c.activity }}</td>
+            <td class="sub">{{ c.contractor or '—' }}</td>
+            <td class="num-mono">{{ c.planned_start|date('%d %b') }} – {{ c.planned_end|date('%d %b %y') }}</td>
+            <td class="num-mono">
+              {% if c.actual_start %}{{ c.actual_start|date('%d %b') }} – {{ c.actual_end|date('%d %b %y') if c.actual_end else 'running' }}
+              {% else %}<span class="sub">Not started</span>{% endif %}
+            </td>
+            <td>{{ m.progress(c.progress) }}</td>
+            <td>{{ m.badge(c.status) }}</td>
+            <td class="sub" style="max-width:180px">{{ (c.remarks or '')[:40] }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("civil-modal", {{ {
+                  "id": c.id, "project_id": c.project_id, "structure": c.structure,
+                  "sn": c.sn, "activity": c.activity, "contractor": c.contractor,
+                  "planned_start": c.planned_start|date('%Y-%m-%d'),
+                  "planned_end": c.planned_end|date('%Y-%m-%d'),
+                  "actual_start": c.actual_start|date('%Y-%m-%d'),
+                  "actual_end": c.actual_end|date('%Y-%m-%d'),
+                  "progress": c.progress, "status": c.status, "remarks": c.remarks
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {{ m.delete_form(url_for('build.delete_civil', cid=c.id), 'Remove "' ~ c.activity ~ '"?') }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="card"><div class="card-body">
+  {{ m.empty_state('No civil activities', 'Pick a job above and add the standard digester sequence, or create an activity by hand.', 'Add activity', "openModal('civil-modal')") }}
+</div></div>
+{% endfor %}
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('civil-modal', 'Civil activity', 'Add a civil activity', 'Edit civil activity', 'wide') }}
+  <form method="post" action="{{ url_for('build.save_civil') }}">
+    <input type="hidden" name="id">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-sect">What and where</div>
+        <div class="field">
+          <label>Job</label>
+          <select name="project_id" required>
+            <option value="">Select a job…</option>
+            {% for p in projects %}
+              <option value="{{ p.id }}" {{ 'selected' if f.get('project_id')|string == p.id|string }}>
+                {{ p.job_no }} — {{ p.client_name[:40] }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Structure</label>
+          <select name="structure">
+            {% for s in structures %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field" style="max-width:120px"><label>SN</label><input type="number" name="sn" value="1" class="mono-in"></div>
+        <div class="field grow">
+          <label>Activity</label>
+          <input type="text" name="activity" list="civil-acts" required placeholder="RCC Raft Casting">
+          <datalist id="civil-acts">{% for a in default_civil %}<option value="{{ a }}">{% endfor %}</datalist>
+        </div>
+        <div class="field full"><label>Contractor</label><input type="text" name="contractor" placeholder="Name of the civil contractor"></div>
+
+        <div class="form-sect">Schedule</div>
+        <div class="field"><label>Planned start</label><input type="date" name="planned_start"></div>
+        <div class="field"><label>Planned finish</label><input type="date" name="planned_end"></div>
+        <div class="field"><label>Actual start</label><input type="date" name="actual_start"></div>
+        <div class="field"><label>Actual finish</label><input type="date" name="actual_end"></div>
+        <div class="field">
+          <label>Progress %</label>
+          <input type="number" name="progress" min="0" max="100" class="mono-in" value="0">
+          <span class="hint">Setting 100 marks the activity complete automatically.</span>
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">{% for s in statuses %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field full"><label>Remarks</label><input type="text" name="remarks" placeholder="Hold points, weather delays, RFI raised"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('civil-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save activity</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

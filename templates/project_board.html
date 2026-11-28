@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Project board{% endblock %}
+{% block crumb %}<a href="{{ url_for('projects.index') }}">Projects</a> <span class="sep">/</span> Board{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Order book at a glance</div>
+    <h1>Project board</h1>
+    <p>Every live job by execution stage. Drag a card to move the job, or use the arrows.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('projects.index') }}">{{ m.icon('layers') }} Register view</a>
+    <button class="btn btn-primary" onclick="openModal('project-modal')">{{ m.icon('plus') }} New job</button>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="Job no, client or site">
+    </div>
+    <div class="field">
+      <label>Product line</label>
+      <select name="category">
+        <option value="">All lines</option>
+        {% for c in categories %}<option value="{{ c }}" {{ 'selected' if f.get('category') == c }}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Health</label>
+      <select name="health">
+        <option value="">Any health</option>
+        {% for h in ['On Track','At Risk','Critical'] %}<option value="{{ h }}" {{ 'selected' if f.get('health') == h }}>{{ h }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('projects.board') }}">Reset</a>
+    <span class="sub" style="margin-left:auto">{{ total }} jobs</span>
+  </form>
+</div>
+
+<div class="kanban board">
+  {% for col in columns %}
+  <div class="kan-col" data-stage="{{ col.stage }}">
+    <div class="kan-head">
+      <span>{{ col.stage }}</span>
+      <span class="n">{{ col.jobs|length }}</span>
+      {% if col.at_risk %}<span class="badge b-red" style="margin-left:4px">{{ col.at_risk }}</span>{% endif %}
+    </div>
+    <div class="kan-body drop-zone" data-stage="{{ col.stage }}">
+      {% for p in col.jobs %}
+      <div class="kan-card job-card h-{{ p.health|lower|replace(' ','-') }}"
+           draggable="true" data-pid="{{ p.id }}" data-stage="{{ p.stage }}">
+        <div class="jc-top">
+          <a class="tag" href="{{ url_for('projects.detail', pid=p.id) }}">{{ p.job_no }}</a>
+          <span class="badge b-blue">{{ p.category }}</span>
+          {{ m.badge(p.health) }}
+        </div>
+        <h5><a href="{{ url_for('projects.detail', pid=p.id) }}">{{ p.client_name }}</a></h5>
+        <p class="jc-sub">{{ p.capacity or '' }}{{ ' · ' ~ p.site_location if p.site_location }}</p>
+
+        <div class="jc-prog">{% set htone = {'On Track': 'g', 'At Risk': 'a', 'Critical': 'r'}.get(p.health, '') %}{{ m.progress(p.progress, tone=htone) }}</div>
+
+        <div class="jc-meta">
+          <span>{{ m.icon('user') }} {{ p.manager.full_name.split()[0] if p.manager else 'Unassigned' }}</span>
+          {% if p.days_left is not none %}
+            <span style="color:{{ 'var(--red)' if p.days_left < 15 else ('var(--amber)' if p.days_left < 45 else 'var(--muted)') }}">
+              {{ m.icon('clock') }} {{ p.days_left }}d
+            </span>
+          {% endif %}
+        </div>
+
+        <div class="jc-actions">
+          <button class="btn btn-sm btn-icon" title="Move back"
+                  onclick="moveStage({{ p.id }}, -1, this)">{{ m.icon('chevron-left') }}</button>
+          <div class="step-prog">
+            <button class="btn btn-sm" title="Reduce progress"
+                    onclick="bumpProgress({{ p.id }}, -10, this)">−</button>
+            <button class="btn btn-sm" title="Increase progress"
+                    onclick="bumpProgress({{ p.id }}, 10, this)">+</button>
+          </div>
+          <button class="btn btn-sm btn-icon" title="Move forward"
+                  onclick="moveStage({{ p.id }}, 1, this)">{{ m.icon('chevron-right') }}</button>
+        </div>
+      </div>
+      {% else %}
+      <p class="kan-empty">Nothing at this stage.</p>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+{% if done %}
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h3>Completed <span class="sub">({{ done|length }})</span></h3>
+    <span class="sub">Handed over</span>
+  </div>
+  <div class="card-body">
+    <div class="done-strip">
+      {% for p in done %}
+      <a class="done-chip" href="{{ url_for('projects.detail', pid=p.id) }}">
+        <span class="tag plain">{{ p.job_no }}</span>
+        {{ p.client_name[:28] }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block modals %}
+{% include "_project_modal.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  var STAGES = {{ stages|tojson }};
+
+  function postQuick(pid, field, value) {
+    var body = new FormData();
+    body.append('field', field);
+    body.append('value', value);
+    return fetch('/projects/' + pid + '/quick', { method: 'POST', body: body })
+      .then(function (r) { return r.json(); });
+  }
+
+  function moveStage(pid, dir, btn) {
+    var card = btn.closest('.job-card');
+    var i = STAGES.indexOf(card.dataset.stage);
+    var next = STAGES[i + dir];
+    if (!next) { toast('Already at the ' + (dir > 0 ? 'last' : 'first') + ' stage.'); return; }
+    postQuick(pid, 'stage', next).then(function (d) {
+      if (!d.ok) return;
+      card.dataset.stage = next;
+      document.querySelector('.drop-zone[data-stage="' + next + '"]').appendChild(card);
+      refreshCounts();
+      toast(d.message);
+    });
+  }
+
+  function bumpProgress(pid, delta, btn) {
+    var card = btn.closest('.job-card');
+    var bar = card.querySelector('.prog .bar i');
+    var pc = card.querySelector('.prog .pc');
+    var now = parseInt(pc.textContent, 10) || 0;
+    var next = Math.max(0, Math.min(100, now + delta));
+    if (next === now) return;
+    postQuick(pid, 'progress', next).then(function (d) {
+      if (!d.ok) return;
+      bar.style.width = d.progress + '%';
+      pc.textContent = d.progress + '%';
+      card.className = card.className.replace(/h-[a-z-]+/, 'h-' + d.health.toLowerCase().replace(' ', '-'));
+      toast(d.message);
+    });
+  }
+
+  function refreshCounts() {
+    document.querySelectorAll('.kan-col').forEach(function (col) {
+      var n = col.querySelectorAll('.job-card').length;
+      col.querySelector('.kan-head .n').textContent = n;
+      var empty = col.querySelector('.kan-empty');
+      if (empty) empty.style.display = n ? 'none' : '';
+    });
+  }
+
+  /* ---- drag and drop between stages ---- */
+  var dragged = null;
+  document.addEventListener('dragstart', function (e) {
+    if (!e.target.classList || !e.target.classList.contains('job-card')) return;
+    dragged = e.target;
+    e.target.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  document.addEventListener('dragend', function (e) {
+    if (dragged) dragged.classList.remove('dragging');
+    document.querySelectorAll('.drop-zone').forEach(function (z) { z.classList.remove('over'); });
+    dragged = null;
+  });
+  document.querySelectorAll('.drop-zone').forEach(function (zone) {
+    zone.addEventListener('dragover', function (e) { e.preventDefault(); zone.classList.add('over'); });
+    zone.addEventListener('dragleave', function () { zone.classList.remove('over'); });
+    zone.addEventListener('drop', function (e) {
+      e.preventDefault();
+      zone.classList.remove('over');
+      if (!dragged) return;
+      var stage = zone.dataset.stage;
+      if (dragged.dataset.stage === stage) return;
+      var card = dragged;
+      postQuick(card.dataset.pid, 'stage', stage).then(function (d) {
+        if (!d.ok) return;
+        card.dataset.stage = stage;
+        zone.appendChild(card);
+        refreshCounts();
+        toast(d.message);
+      });
+    });
+  });
+</script>
+{% endblock %}

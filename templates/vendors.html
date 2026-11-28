@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Vendors{% endblock %}
+{% block crumb %}<a href="{{ url_for('procurement.index') }}">Procurement</a> <span class="sep">/</span> Vendors{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Supply chain</div>
+    <h1>Vendor master</h1>
+    <p>Approved suppliers and subcontractors, with the number of orders placed on each.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('procurement.export_vendors') }}">{{ m.icon('download') }} CSV</a>
+    <button class="btn btn-primary" onclick="openModal('vendor-modal')">{{ m.icon('plus') }} Add vendor</button>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get">
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="Vendor name, category or city">
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('search') }} Search</button>
+    <a class="btn btn-sm" href="{{ url_for('procurement.vendors') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Vendors <span class="sub">(<span id="row-count">{{ vendors|length }}</span> shown)</span></h3>
+    <span class="sub">Orders placed to date</span>
+  </div>
+  <div class="card-body tight">
+    {% if vendors %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th class="sortable">Vendor</th><th class="sortable">Category</th><th>Contact</th><th>City</th>
+              <th>GSTIN</th><th class="sortable">Rating</th><th class="num sortable">Orders</th>
+              <th class="sortable">Approved</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for v in vendors %}
+          <tr>
+            <td class="strong">{{ v.name }}</td>
+            <td>{{ v.category or '—' }}</td>
+            <td>{{ v.contact_person or '—' }}<span class="sub">{{ v.phone or '' }}{{ ' · ' ~ v.email if v.email }}</span></td>
+            <td>{{ v.city or '—' }}</td>
+            <td class="num-mono">{{ v.gstin or '—' }}</td>
+            <td class="num-mono">{{ '★' * (v.rating or 0) }}{{ '☆' * (5 - (v.rating or 0)) }}</td>
+            <td class="num num-mono">{{ spend.get(v.id, 0) }}</td>
+            <td>{{ m.badge('Approved' if v.is_approved else 'Pending') }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("vendor-modal", {{ {
+                  "id": v.id, "name": v.name, "category": v.category,
+                  "contact_person": v.contact_person, "email": v.email, "phone": v.phone,
+                  "city": v.city, "gstin": v.gstin, "rating": v.rating,
+                  "is_approved": v.is_approved
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {% if current_user.is_admin %}
+                {{ m.delete_form(url_for('procurement.delete_vendor', vid=v.id), 'Remove ' ~ v.name ~ ' from the vendor master?') }}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No vendors', 'Nothing matches this search.', 'Add vendor', "openModal('vendor-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('vendor-modal', 'Vendor', 'Add a vendor', 'Edit vendor') }}
+  <form method="post" action="{{ url_for('procurement.save_vendor') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field full"><label>Vendor name</label><input type="text" name="name" required></div>
+        <div class="field"><label>Category</label><input type="text" name="category" placeholder="Fabrication / Instrumentation"></div>
+        <div class="field"><label>City</label><input type="text" name="city"></div>
+        <div class="field"><label>Contact person</label><input type="text" name="contact_person"></div>
+        <div class="field"><label>Phone</label><input type="text" name="phone" class="mono-in"></div>
+        <div class="field"><label>Email</label><input type="email" name="email"></div>
+        <div class="field"><label>GSTIN</label><input type="text" name="gstin" class="mono-in"></div>
+        <div class="field">
+          <label>Rating</label>
+          <select name="rating">{% for r in [5,4,3,2,1] %}<option value="{{ r }}">{{ r }} — {{ '★' * r }}</option>{% endfor %}</select>
+        </div>
+        <div class="field" style="flex-direction:row;align-items:center;gap:8px">
+          <input type="checkbox" name="is_approved" id="v-appr" checked style="width:auto;height:auto">
+          <label for="v-appr" style="letter-spacing:0;text-transform:none;font-size:13px;font-family:var(--sans);color:var(--ink)">Approved vendor</label>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('vendor-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save vendor</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

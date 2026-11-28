@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}HSE{% endblock %}
+{% block crumb %}<a href="{{ url_for('sites.index') }}">Sites</a> <span class="sep">/</span> Health, Safety &amp; Environment{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Committed to the environment</div>
+    <h1>HSE register</h1>
+    <p>Near misses, unsafe acts and incidents across every site, with corrective actions tracked to closure.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('sites.export_hse', **f) }}">{{ m.icon('download') }} CSV</a>
+    <a class="btn" href="{{ url_for('reports.pdf', key='hse') }}">{{ m.icon('printer') }} PDF</a>
+    <button class="btn btn-primary" onclick="openModal('hse-modal')">{{ m.icon('plus') }} Log observation</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Days without LTI', summary.safe_days, 'Since last lost time injury', 'g') }}
+  {{ m.kpi('Total records', summary.total, 'All time') }}
+  {{ m.kpi('Open items', summary.open, 'Awaiting closure', 'a' if summary.open else 'g') }}
+  {{ m.kpi('High severity', summary.high, 'Require management review', 'r' if summary.high else 'g') }}
+  {{ m.kpi('This month', summary.this_month, 'Reported since the 1st', 't') }}
+</div>
+
+<div class="grid g-2-1" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Observations by type</h3><span class="sub">All sites</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="bar" data-height="220" data-colour="#D89A16"
+           data-chart='{{ type_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Reporting culture</h3></div>
+    <div class="card-body">
+      <p style="font-size:13px;color:var(--muted);line-height:1.65">
+        A healthy register carries far more near misses and unsafe conditions than injuries.
+        A rising count of low-severity reports is a sign the reporting culture is working,
+        not that sites are getting less safe. Watch instead for open items that stay open.
+      </p>
+      <div class="stat-line"><span>Closed</span><b>{{ summary.total - summary.open }}</b></div>
+      <div class="stat-line"><span>Open</span><b>{{ summary.open }}</b></div>
+      <div class="stat-line"><span>Closure rate</span><b>{{ ((summary.total - summary.open) / summary.total * 100)|round(1) if summary.total else 0 }}%</b></div>
+    </div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Status</label>
+      <select name="status">
+        <option value="">All statuses</option>
+        {% for s in ['Open','Under Review','Closed'] %}<option value="{{ s }}" {{ 'selected' if f.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field grow">
+      <label>Severity</label>
+      <select name="severity">
+        <option value="">Any severity</option>
+        {% for s in ['Low','Medium','High'] %}<option value="{{ s }}" {{ 'selected' if f.get('severity') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('sites.hse') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Observations <span class="sub">(<span id="row-count">{{ incidents|length }}</span> shown)</span></h3>
+    <span class="sub">Newest first</span>
+  </div>
+  <div class="card-body tight">
+    {% if incidents %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th class="sortable">Ref</th><th class="sortable">Date</th><th>Site</th><th class="sortable">Type</th>
+              <th class="sortable">Severity</th><th>Description</th><th>Corrective action</th><th class="sortable">Status</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for i in incidents %}
+          <tr>
+            <td><span class="tag plain">{{ i.ref_no }}</span></td>
+            <td class="num-mono">{{ i.incident_date|date }}</td>
+            <td>{% if i.site %}<a href="{{ url_for('sites.detail', sid=i.site_id) }}">{{ i.site.name[:26] }}</a>{% else %}Works{% endif %}</td>
+            <td>{{ i.incident_type }}</td>
+            <td>{{ m.badge(i.severity) }}</td>
+            <td class="strong" style="max-width:300px">{{ i.description }}</td>
+            <td class="sub" style="max-width:260px">{{ i.corrective_action or '—' }}</td>
+            <td>{{ m.badge(i.status) }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("hse-modal", {{ {
+                  "id": i.id, "ref_no": i.ref_no, "site_id": i.site_id,
+                  "incident_date": i.incident_date|date('%Y-%m-%d'),
+                  "incident_type": i.incident_type, "severity": i.severity,
+                  "description": i.description, "corrective_action": i.corrective_action,
+                  "status": i.status
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {{ m.delete_form(url_for('sites.delete_hse', hid=i.id), 'Delete record ' ~ i.ref_no ~ '?') }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('Nothing recorded', 'No observation matches these filters.', 'Log observation', "openModal('hse-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('hse-modal', 'Safety observation', 'Log a safety observation', 'Edit observation') }}
+  <form method="post" action="{{ url_for('sites.save_hse') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field"><label>Reference</label><input type="text" name="ref_no" class="mono-in" placeholder="Auto-generated if blank"></div>
+        <div class="field"><label>Date</label><input type="date" name="incident_date" value="{{ today|date('%Y-%m-%d') }}"></div>
+        <div class="field full">
+          <label>Site</label>
+          <select name="site_id">
+            <option value="">Works / office</option>
+            {% for s in sites %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Type</label>
+          <select name="incident_type">{% for t in incident_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Severity</label>
+          <select name="severity">{% for sv in ['Low','Medium','High'] %}<option value="{{ sv }}">{{ sv }}</option>{% endfor %}</select>
+        </div>
+        <div class="field full"><label>What happened</label><textarea name="description" rows="2" required></textarea></div>
+        <div class="field full"><label>Corrective action</label><textarea name="corrective_action" rows="2"></textarea></div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">{% for st in ['Open','Under Review','Closed'] %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('hse-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save observation</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

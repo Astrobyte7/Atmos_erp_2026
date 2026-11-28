@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Stores{% endblock %}
+{% block crumb %}Store Management{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Inventory control</div>
+    <h1>Store &amp; inventory</h1>
+    <p>Item master, live stock position and goods receipt / issue against jobs.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('store.transactions') }}">{{ m.icon('activity') }} Transactions</a>
+    <a class="btn" href="{{ url_for('store.export_csv', **f) }}">{{ m.icon('download') }} CSV</a>
+    <a class="btn" href="{{ url_for('reports.pdf', key='inventory') }}">{{ m.icon('printer') }} PDF</a>
+    <button class="btn btn-green" onclick="openModal('move-modal')">{{ m.icon('refresh') }} Stock entry</button>
+    <button class="btn btn-primary" onclick="openModal('item-modal')">{{ m.icon('plus') }} New item</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Items listed', summary.item_count, 'Matching filters') }}
+  {{ m.kpi('Below re-order', summary.low, 'Raise indents', 'a' if summary.low else 'g') }}
+  {{ m.kpi('Out of stock', summary.out, 'Nil balance items', 'r' if summary.out else 'g') }}
+  {{ m.kpi('Heavily used', summary.heavy_use, 'Over 70% of inward consumed', 'r' if summary.heavy_use else 'g') }}
+</div>
+
+<div class="grid g-3-2" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Items by category</h3><span class="sub">Line items</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="bar" data-unit="L" data-height="230"
+           data-chart='{{ cat_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head">
+      <h3>Most consumed items</h3>
+      <span class="sub">Quantity issued out to jobs</span>
+    </div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="hbar" data-label-width="170" data-unit="L"
+           data-row-height="25" data-chart='{{ consumption_chart|tojson }}'></div>
+    </div>
+  </div>
+</div>
+
+<div class="grid g-2-1" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head">
+      <h3>Latest movements</h3>
+      <a class="btn btn-sm" href="{{ url_for('store.transactions') }}">Full ledger</a>
+    </div>
+    <div class="card-body tight" style="max-height:280px;overflow-y:auto">
+      <div class="list-rows">
+        {% for mv in recent %}
+        <div class="list-row">
+          <span class="badge {{ 'b-green' if mv.move_type == 'IN' else 'b-amber' }}">{{ mv.move_type }}</span>
+          <span class="lead">
+            <b>{{ (mv.item.name if mv.item else '—')[:34] }}</b>
+            <span>{{ mv.ref_no or 'No reference' }}{{ ' · ' ~ mv.project.job_no if mv.project }}</span>
+          </span>
+          <span class="when">{{ mv.quantity }} {{ mv.item.uom if mv.item }}<br>{{ mv.move_date|date('%d %b') }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="Item name, code or rack">
+    </div>
+    <div class="field">
+      <label>Category</label>
+      <select name="category">
+        <option value="">All categories</option>
+        {% for c in cats %}<option value="{{ c }}" {{ 'selected' if f.get('category') == c }}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Item type</label>
+      <select name="item_type">
+        <option value="">All types</option>
+        {% for t in item_types %}<option value="{{ t }}" {{ 'selected' if f.get('item_type') == t }}>{{ t }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Stock state</label>
+      <select name="state">
+        <option value="">Any state</option>
+        {% for s in ['In Stock','Low Stock','Out of Stock'] %}<option value="{{ s }}" {{ 'selected' if f.get('state') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('store.index') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Item master <span class="sub">(<span id="row-count">{{ items|length }}</span> shown)</span></h3>
+    <span class="sub">Opening + received − consumed = balance on hand</span>
+  </div>
+  <div class="card-body tight">
+    {% if items %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr>
+            <th class="sortable">Code</th><th class="sortable">Item</th><th class="sortable">Category</th>
+            <th class="sortable">Type</th><th class="num">Opening</th><th class="num sortable">Received</th>
+            <th class="num sortable">Consumed</th><th style="width:120px">Used</th>
+            <th class="num sortable">Balance</th><th class="num">Min</th>
+            <th>Rack</th><th class="sortable">State</th><th class="row-actions"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for i in items %}
+          <tr>
+            <td><span class="tag plain">{{ i.item_code }}</span></td>
+            <td class="strong">{{ i.name }}<span class="sub">HSN {{ i.hsn_code or '—' }}</span></td>
+            <td>{{ i.category }}</td>
+            <td><span class="badge b-grey">{{ i.item_type or '—' }}</span></td>
+            <td class="num num-mono sub">{{ i.opening_qty }}</td>
+            <td class="num num-mono" style="color:var(--green-600)">+{{ i.received_qty }}</td>
+            <td class="num num-mono" style="color:var(--amber)">−{{ i.consumed_qty }}</td>
+            <td>{{ m.progress(i.consumed_pct, invert=true) }}</td>
+            <td class="num num-mono strong">{{ i.quantity }} <span class="sub">{{ i.uom }}</span></td>
+            <td class="num num-mono">{{ i.min_level }}</td>
+            <td class="num-mono">{{ i.rack_location or '—' }}</td>
+            <td>{{ m.badge(i.stock_state) }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Stock entry"
+                onclick='openModal("move-modal", {"item_id": {{ i.id }}})'>{{ m.icon('refresh') }}</button>
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("item-modal", {{ {
+                  "id": i.id, "item_code": i.item_code, "name": i.name,
+                  "category": i.category, "uom": i.uom, "quantity": i.quantity,
+                  "min_level": i.min_level,
+                  "rack_location": i.rack_location, "hsn_code": i.hsn_code,
+                  "vendor_id": i.vendor_id
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {% if current_user.is_admin %}
+                {{ m.delete_form(url_for('store.delete_item', iid=i.id), 'Delete ' ~ i.item_code ~ ' and all its movements?') }}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No items match', 'Adjust the filters, or add a new item to the master.', 'New item', "openModal('item-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('item-modal', 'Inventory item', 'Add item to master', 'Edit item') }}
+  <form method="post" action="{{ url_for('store.save_item') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field"><label>Item code</label><input type="text" name="item_code" class="mono-in" required placeholder="MEM-0012"></div>
+        <div class="field">
+          <label>Category</label>
+          <select name="category">
+            {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Item type</label>
+          <select name="item_type">
+            {% for t in item_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+          </select>
+          <span class="hint">Groups the master by how the item is used, not what it is.</span>
+        </div>
+        <div class="field full"><label>Description</label><input type="text" name="name" required placeholder="Hollow fibre membrane module, 8 inch"></div>
+        <div class="field">
+          <label>UOM</label>
+          <select name="uom">{% for u in uoms %}<option value="{{ u }}">{{ u }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Opening quantity</label>
+          <input type="number" step="0.01" name="quantity" class="mono-in" placeholder="0">
+          <span class="hint">Becomes the opening balance. After that, the balance only moves through stock entries.</span>
+        </div>
+        <div class="field"><label>Minimum level</label><input type="number" step="0.01" name="min_level" class="mono-in" placeholder="0"></div>
+        <div class="field"><label>Rack location</label><input type="text" name="rack_location" class="mono-in" placeholder="A-04-2"></div>
+        <div class="field"><label>HSN code</label><input type="text" name="hsn_code" class="mono-in" placeholder="84212900"></div>
+        <div class="field full">
+          <label>Preferred vendor</label>
+          <select name="vendor_id">
+            <option value="">Not fixed</option>
+            {% for v in vendors %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('item-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save item</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+
+{{ m.modal_start('move-modal', 'Stock entry', 'Receive or issue stock', 'Receive or issue stock') }}
+  <form method="post" action="{{ url_for('store.move') }}">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field full">
+          <label>Item</label>
+          <select name="item_id" required>
+            <option value="">Select an item…</option>
+            {% for i in items %}
+              <option value="{{ i.id }}">{{ i.item_code }} — {{ i.name[:52] }} (bal {{ i.quantity }} {{ i.uom }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label>Movement</label>
+          <select name="move_type">
+            <option value="IN">IN — goods receipt</option>
+            <option value="OUT">OUT — issue to job</option>
+          </select>
+        </div>
+        <div class="field"><label>Quantity</label><input type="number" step="0.01" name="quantity" class="mono-in" required placeholder="0"></div>
+        <div class="field"><label>Date</label><input type="date" name="move_date" value="{{ today|date('%Y-%m-%d') }}"></div>
+        <div class="field"><label>Reference</label><input type="text" name="ref_no" class="mono-in" placeholder="GRN-0451 / MIS-0132"></div>
+        <div class="field full">
+          <label>Book to job</label>
+          <select name="project_id">
+            <option value="">General stock</option>
+            {% for p in projects %}<option value="{{ p.id }}">{{ p.job_no }} — {{ p.client_name[:44] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field full"><label>Remarks</label><input type="text" name="remarks" placeholder="Optional note"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('move-modal')">Cancel</button>
+      <button class="btn btn-green" type="submit">{{ m.icon('check') }} Post entry</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

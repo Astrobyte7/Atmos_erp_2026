@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Attendance register{% endblock %}
+{% block crumb %}<a href="{{ url_for('hr.index') }}">HR</a> <span class="sep">/</span> Register{% endblock %}
+
+{% set CODE = {'Present':'P','Absent':'A','Leave':'L','Site Duty':'S','Half Day':'H','Week Off':'W'} %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">People</div>
+    <h1>Attendance register</h1>
+    <p>The full month at a glance, with days present totalled for payroll.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('hr.attendance') }}">{{ m.icon('user-check') }} Mark attendance</a>
+    <a class="btn btn-primary" href="{{ url_for('hr.export_register', year=year, month=month) }}">
+      {{ m.icon('download') }} Register CSV
+    </a>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Employees', summary.employees, 'On the roll') }}
+  {{ m.kpi('Days in month', summary.days, summary.working ~ ' working days so far') }}
+  {{ m.kpi('Days marked', summary.marked_days, 'At least one entry filed', 'g') }}
+  {{ m.kpi('Records', summary.records, 'Individual marks this month', 't') }}
+  {{ m.kpi('Average present', summary.avg_present, 'Days per employee', 'v') }}
+</div>
+
+<div class="toolbar">
+  <form method="get">
+    <a class="btn btn-sm btn-icon" href="{{ url_for('hr.register', year=prev_year, month=prev_month) }}" title="Previous month">
+      {{ m.icon('chevron-left') }}
+    </a>
+    <div class="field">
+      <label>Month</label>
+      <select name="month">
+        {% for i in range(1, 13) %}
+          <option value="{{ i }}" {{ 'selected' if i == month }}>{{ ['January','February','March','April','May','June','July','August','September','October','November','December'][i-1] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Year</label>
+      <select name="year">
+        {% for y in range(today.year - 3, today.year + 1) %}
+          <option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <a class="btn btn-sm btn-icon" href="{{ url_for('hr.register', year=next_year, month=next_month) }}" title="Next month">
+      {{ m.icon('chevron-right') }}
+    </a>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Show</button>
+    <a class="btn btn-sm" href="{{ url_for('hr.register') }}">This month</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>{{ month_name }} {{ year }}</h3>
+    <div class="reg-key">
+      <span><i class="c-p"></i>P Present</span>
+      <span><i class="c-s"></i>S Site duty</span>
+      <span><i class="c-h"></i>H Half day</span>
+      <span><i class="c-l"></i>L Leave</span>
+      <span><i class="c-a"></i>A Absent</span>
+      <span><i class="c-w"></i>W Week off</span>
+    </div>
+  </div>
+  <div class="card-body tight">
+    <div class="table-wrap">
+      <table class="data register">
+        <thead>
+          <tr>
+            <th class="sticky-col">Employee</th>
+            {% for d in days %}
+              <th class="reg-day {{ 'sun' if d.weekday() == 6 }} {{ 'today' if d == today }}">
+                <span>{{ d.strftime('%a')[0] }}</span>{{ d.day }}
+              </th>
+            {% endfor %}
+            <th class="num">Present</th><th class="num">A</th><th class="num">L</th><th class="num">S</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in people %}
+          <tr>
+            <td class="sticky-col strong">
+              {{ p.user.full_name }}
+              <span class="sub">{{ p.user.emp_code or '' }}{{ ' · ' ~ p.user.department if p.user.department }}</span>
+            </td>
+            {% for d in days %}
+              {% set a = p.marks.get(d.day) %}
+              <td class="reg-cell {{ 'sun' if d.weekday() == 6 }}">
+                {% if a %}
+                  <span class="mk m-{{ CODE.get(a.status, 'x')|lower }}"
+                        title="{{ a.status }}{{ ' — ' ~ a.remarks if a.remarks }}">{{ CODE.get(a.status, '?') }}</span>
+                {% else %}
+                  <span class="mk m-none">·</span>
+                {% endif %}
+              </td>
+            {% endfor %}
+            <td class="num num-mono strong">{{ p.present }}</td>
+            <td class="num num-mono" style="color:{{ 'var(--red)' if p.absent else 'inherit' }}">{{ p.absent }}</td>
+            <td class="num num-mono">{{ p.leave }}</td>
+            <td class="num num-mono">{{ p.site }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card-foot">
+    <span class="sub">A dot means nothing was filed for that day. Click any date on the marking screen to fill a gap.</span>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Calendar{% endblock %}
+{% block crumb %}Calendar &amp; Meetings{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Workplace</div>
+    <h1>Meeting calendar</h1>
+    <p>Book a room, invite the team and keep reviews tied to the job they belong to.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('scheduling.meetings') }}">{{ m.icon('file-text') }} All meetings</a>
+    <a class="btn" href="{{ url_for('scheduling.rooms') }}">{{ m.icon('grid') }} Rooms</a>
+    <a class="btn" href="{{ url_for('scheduling.export_csv') }}">{{ m.icon('download') }} CSV</a>
+    <button class="btn btn-primary" onclick="bookOn('')">{{ m.icon('plus') }} Book a meeting</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('This month', stats.month_total, 'Meetings booked') }}
+  {{ m.kpi('Today', stats.today, 'On the calendar today', 'g') }}
+  {{ m.kpi('Client reviews', stats.client, 'Customer facing this month', 't') }}
+  {{ m.kpi('Upcoming', stats.upcoming, 'From today onward', 'v') }}
+</div>
+
+<div class="grid g-3-2">
+  <div class="card">
+    <div class="cal-top">
+      <h3>{{ month_name }} {{ year }}</h3>
+      <div class="nav">
+        <a class="btn btn-sm btn-icon" href="{{ url_for('scheduling.calendar_view', year=prev_year, month=prev_month) }}" title="Previous month">{{ m.icon('chevron-left') }}</a>
+        <a class="btn btn-sm" href="{{ url_for('scheduling.calendar_view') }}">Today</a>
+        <a class="btn btn-sm btn-icon" href="{{ url_for('scheduling.calendar_view', year=next_year, month=next_month) }}" title="Next month">{{ m.icon('chevron-right') }}</a>
+      </div>
+    </div>
+    <div class="cal-grid">
+      {% for d in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}
+        <div class="cal-dow">{{ d }}</div>
+      {% endfor %}
+      {% for week in weeks %}
+        {% for day in week %}
+          {% set evs = by_day.get(day, []) %}
+          <div class="cal-cell {{ 'other' if day.month != month }} {{ 'today' if day == today }}"
+               onclick="bookOn('{{ day.isoformat() }}')">
+            <span class="cal-date">{{ day.day }}</span>
+            <span class="cal-add">+</span>
+            {% for e in evs[:3] %}
+              <a class="cal-ev {{ 'client' if e.meeting_type == 'Client Review' else ('site' if e.mode == 'Site Visit' else ('vendor' if e.meeting_type == 'Vendor Discussion' else '')) }}"
+                 href="{{ url_for('scheduling.meetings', q=e.title) }}"
+                 onclick="event.stopPropagation()"
+                 title="{{ e.title }} · {{ e.start_time }}–{{ e.end_time }} · {{ e.room.name if e.room else e.mode }}">
+                <time>{{ e.start_time }}</time>{{ e.title }}
+              </a>
+            {% endfor %}
+            {% if evs|length > 3 %}
+              <span class="cal-more">+{{ evs|length - 3 }} more</span>
+            {% endif %}
+          </div>
+        {% endfor %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><h3>Coming up</h3><span class="sub">Next 10</span></div>
+      <div class="card-body tight" style="max-height:330px;overflow-y:auto">
+        {% if upcoming %}
+        <div class="list-rows">
+          {% for e in upcoming %}
+          <div class="list-row">
+            <span class="avatar" style="background:linear-gradient(140deg,#13294B,#1B4F8F)">{{ e.meeting_date.strftime('%d') }}</span>
+            <span class="lead">
+              <b>{{ e.title[:46] }}</b>
+              <span>{{ e.meeting_type }} · {{ e.room.name if e.room else e.mode }}{{ ' · ' ~ e.project.job_no if e.project }}</span>
+            </span>
+            <span class="when">{{ e.meeting_date.strftime('%a %d %b') }}<br>{{ e.start_time }}–{{ e.end_time }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}{{ m.empty_state('Nothing scheduled', 'The calendar ahead is clear.') }}{% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Room utilisation</h3><span class="sub">{{ month_name }}</span></div>
+      <div class="card-body">
+        <div class="chart-host" data-chart-type="hbar" data-label-width="140" data-row-height="26"
+             data-chart='{{ room_load|tojson }}'></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('book-modal', 'Meeting', 'Book a meeting', 'Edit meeting', 'wide') }}
+  <form method="post" action="{{ url_for('scheduling.book') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field full"><label>Title</label><input type="text" name="title" required placeholder="Design review — 3 TPD CBG skid"></div>
+        <div class="field">
+          <label>Type</label>
+          <select name="meeting_type">{% for t in meeting_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Mode</label>
+          <select name="mode">{% for md in modes %}<option value="{{ md }}">{{ md }}</option>{% endfor %}</select>
+        </div>
+        <div class="field"><label>Date</label><input type="date" name="meeting_date" id="book-date" required></div>
+        <div class="field">
+          <label>Room</label>
+          <select name="room_id">
+            <option value="">No room (video call / off site)</option>
+            {% for r in rooms %}<option value="{{ r.id }}">{{ r.name }} — seats {{ r.capacity }}</option>{% endfor %}
+          </select>
+          <span class="hint">Double bookings are blocked automatically.</span>
+        </div>
+        <div class="field">
+          <label>Start</label>
+          <select name="start_time">{% for s in slots %}<option value="{{ s }}" {{ 'selected' if s == '10:00' }}>{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>End</label>
+          <select name="end_time">{% for s in slots %}<option value="{{ s }}" {{ 'selected' if s == '11:00' }}>{{ s }}</option>{% endfor %}</select>
+        </div>
+        <div class="field full">
+          <label>Against job</label>
+          <select name="project_id">
+            <option value="">Not job specific</option>
+            {% for p in projects %}<option value="{{ p.id }}">{{ p.job_no }} — {{ p.client_name[:44] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field full">
+          <label>Attendees</label>
+          <select name="attendees" multiple size="5">
+            {% for u in users %}<option value="{{ u.full_name }}">{{ u.full_name }} — {{ u.department }}</option>{% endfor %}
+          </select>
+          <span class="hint">Hold Ctrl or Cmd to select more than one.</span>
+        </div>
+        <div class="field full"><label>Agenda</label><textarea name="agenda" rows="2"></textarea></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('book-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Book meeting</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function bookOn(iso) {
+    openModal('book-modal');
+    var d = document.getElementById('book-date');
+    if (d) d.value = iso || new Date().toISOString().slice(0, 10);
+  }
+</script>
+{% endblock %}

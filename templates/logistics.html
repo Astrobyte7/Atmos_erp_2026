@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Logistics{% endblock %}
+{% block crumb %}Logistics &amp; Dispatch{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Outward movement</div>
+    <h1>Consignment register</h1>
+    <p>Skids, vessels and loose material leaving the works, tracked to site handover.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('logistics.export_csv', **f) }}">{{ m.icon('download') }} CSV</a>
+    <a class="btn" href="{{ url_for('reports.pdf', key='logistics') }}">{{ m.icon('printer') }} PDF</a>
+    <button class="btn btn-primary" onclick="openModal('lr-modal')">{{ m.icon('plus') }} New consignment</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('Listed', summary.count, 'Matching filters') }}
+  {{ m.kpi('In transit', summary.in_transit, 'On the road now', 't') }}
+  {{ m.kpi('Delivered', summary.delivered, 'Received at site', 'g') }}
+  {{ m.kpi('Delayed', summary.delayed, 'Past expected date', 'r' if summary.delayed else 'g') }}
+  {{ m.kpi('On-time delivery', summary.on_time_pct, 'Of delivered consignments', 'g' if summary.on_time_pct >= 80 else 'a', '%') }}
+  {{ m.kpi('Tonnage moved', summary.tonnage, 'Across all consignments', 'v', ' MT') }}
+</div>
+
+<div class="grid g-2-1" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Tonnage dispatched by job</h3><span class="sub">MT · top 8</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="bar" data-unit="MT" data-height="220" data-colour="#1B4F8F"
+           data-chart='{{ load_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Status split</h3><span class="sub">All consignments</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="donut" data-size="168" data-centre-label="Consignments"
+           data-chart='{{ status_chart|tojson }}'></div>
+    </div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="LR no, vehicle, transporter or destination">
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select name="status">
+        <option value="">All statuses</option>
+        {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Job</label>
+      <select name="project_id">
+        <option value="">All jobs</option>
+        {% for p in projects %}<option value="{{ p.id }}" {{ 'selected' if f.get('project_id')|string == p.id|string }}>{{ p.job_no }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('logistics.index') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Consignments <span class="sub">(<span id="row-count">{{ consignments|length }}</span> shown)</span></h3>
+    <span class="sub">Latest dispatch first</span>
+  </div>
+  <div class="card-body tight">
+    {% if consignments %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr>
+            <th class="sortable">LR no</th><th class="sortable">Consignment</th><th>Job</th>
+            <th>Transporter</th><th class="sortable">Vehicle</th><th class="sortable">Dispatched</th>
+            <th>Expected</th><th class="num">Weight</th>
+            <th class="sortable">Status</th><th class="row-actions"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in consignments %}
+          <tr>
+            <td><span class="tag plain">{{ c.lr_no }}</span></td>
+            <td class="strong">{{ (c.description or '')[:44] }}<span class="sub">{{ c.from_location }} → {{ c.to_location }}</span></td>
+            <td>{% if c.project %}<a class="tag plain" href="{{ url_for('projects.detail', pid=c.project_id) }}">{{ c.project.job_no }}</a>{% else %}—{% endif %}</td>
+            <td>{{ c.transporter }}<span class="sub">{{ c.driver_name or '' }} {{ c.driver_phone or '' }}</span></td>
+            <td class="num-mono">{{ c.vehicle_no }}</td>
+            <td class="num-mono">{{ c.dispatch_date|date }}</td>
+            <td class="num-mono">{{ c.expected_date|date }}</td>
+            <td class="num num-mono">{{ c.gross_weight }} MT</td>
+            <td>{{ m.badge(c.status) }}{% if c.delivered_date %}<span class="sub">{{ c.delivered_date|date('%d %b') }}</span>{% endif %}</td>
+            <td class="row-actions">
+              {% if c.status != 'Delivered' %}
+              <form method="post" action="{{ url_for('logistics.mark_delivered', cid=c.id) }}" style="display:inline">
+                <button class="btn btn-sm btn-icon btn-green" type="submit" title="Mark delivered">{{ m.icon('check') }}</button>
+              </form>
+              {% endif %}
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("lr-modal", {{ {
+                  "id": c.id, "lr_no": c.lr_no, "project_id": c.project_id,
+                  "description": c.description, "transporter": c.transporter,
+                  "vehicle_no": c.vehicle_no, "driver_name": c.driver_name,
+                  "driver_phone": c.driver_phone, "from_location": c.from_location,
+                  "to_location": c.to_location, "dispatch_date": c.dispatch_date|date('%Y-%m-%d'),
+                  "expected_date": c.expected_date|date('%Y-%m-%d'),
+                  "delivered_date": c.delivered_date|date('%Y-%m-%d'),
+                  "gross_weight": c.gross_weight, "packages": c.packages,
+                  "eway_bill": c.eway_bill,
+                  "status": c.status, "remarks": c.remarks
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {% if current_user.is_admin %}
+                {{ m.delete_form(url_for('logistics.delete', cid=c.id), 'Delete consignment ' ~ c.lr_no ~ '?') }}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No consignments', 'Nothing matches the current filters.', 'New consignment', "openModal('lr-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('lr-modal', 'Consignment', 'Record a dispatch', 'Edit consignment', 'wide') }}
+  <form method="post" action="{{ url_for('logistics.save') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-sect">Consignment</div>
+        <div class="field"><label>LR / GC number</label><input type="text" name="lr_no" class="mono-in" required placeholder="LR-2026-0451"></div>
+        <div class="field">
+          <label>Against job</label>
+          <select name="project_id">
+            <option value="">Not job specific</option>
+            {% for p in projects %}<option value="{{ p.id }}">{{ p.job_no }} — {{ p.client_name[:40] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field full"><label>Description of goods</label><input type="text" name="description" placeholder="PSA skid with adsorber vessels, 2 packages"></div>
+
+        <div class="form-sect">Movement</div>
+        <div class="field"><label>From</label><input type="text" name="from_location" value="Ahmedabad Works"></div>
+        <div class="field"><label>To</label><input type="text" name="to_location" placeholder="Site location"></div>
+        <div class="field"><label>Dispatch date</label><input type="date" name="dispatch_date"></div>
+        <div class="field"><label>Expected at site</label><input type="date" name="expected_date"></div>
+        <div class="field"><label>Delivered on</label><input type="date" name="delivered_date"></div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">{% for s in statuses %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+        </div>
+
+        <div class="form-sect">Transport</div>
+        <div class="field"><label>Transporter</label><input type="text" name="transporter" placeholder="Name of transporter"></div>
+        <div class="field"><label>Vehicle number</label><input type="text" name="vehicle_no" class="mono-in" placeholder="GJ 01 XX 0000"></div>
+        <div class="field"><label>Driver</label><input type="text" name="driver_name"></div>
+        <div class="field"><label>Driver phone</label><input type="text" name="driver_phone" class="mono-in"></div>
+        <div class="field"><label>Gross weight (MT)</label><input type="number" step="0.01" name="gross_weight" class="mono-in"></div>
+        <div class="field"><label>Packages</label><input type="number" name="packages" class="mono-in" value="1"></div>
+        <div class="field"><label>E-way bill</label><input type="text" name="eway_bill" class="mono-in"></div>
+        <div class="field full"><label>Remarks</label><input type="text" name="remarks"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('lr-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save consignment</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

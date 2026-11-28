@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Procurement{% endblock %}
+{% block crumb %}Procurement{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="eyebrow">Supply chain</div>
+    <h1>Purchase orders</h1>
+    <p>Bought-out items and subcontract orders placed on vendors, tracked to receipt.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="{{ url_for('procurement.vendors') }}">{{ m.icon('users') }} Vendors</a>
+    <a class="btn" href="{{ url_for('procurement.export_csv', **f) }}">{{ m.icon('download') }} CSV</a>
+    <a class="btn" href="{{ url_for('reports.pdf', key='procurement') }}">{{ m.icon('printer') }} PDF</a>
+    <button class="btn btn-primary" onclick="openModal('po-modal')">{{ m.icon('plus') }} Raise PO</button>
+  </div>
+</div>
+
+<div class="kpi-rail">
+  {{ m.kpi('POs listed', summary.count, 'Matching filters') }}
+  {{ m.kpi('Received', summary.count - summary.open, 'Materials in', 'g') }}
+  {{ m.kpi('Open orders', summary.open, 'Released or part received', 't') }}
+  {{ m.kpi('Past delivery date', summary.overdue, 'Chase these vendors', 'r' if summary.overdue else 'g') }}
+  {{ m.kpi('Vendors', summary.vendors, 'On the approved list', 'v') }}
+</div>
+
+<div class="grid g-2-1" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Purchase orders by status</h3><span class="sub">Count</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="bar" data-height="220" data-rotate="false"
+           data-chart='{{ status_chart|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>How this ties together</h3></div>
+    <div class="card-body">
+      <p style="font-size:13px;color:var(--muted);line-height:1.65">
+        A released PO becomes stock when the material arrives &mdash; book it in from the
+        stores module as a goods receipt against the same reference. Consumption is then
+        issued to the job, so the material cost you see on a project file traces back to
+        the order placed here.
+      </p>
+      <div class="stat-line"><span>Released &amp; part received</span><b>{{ summary.open }}</b></div>
+      <div class="stat-line"><span>Overdue on delivery</span><b>{{ summary.overdue }}</b></div>
+    </div>
+  </div>
+</div>
+
+<div class="toolbar">
+  <form method="get" data-autosubmit>
+    <div class="field grow">
+      <label>Search</label>
+      <input type="search" name="q" value="{{ f.get('q','') }}" placeholder="PO number or description">
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select name="status">
+        <option value="">All statuses</option>
+        {% for s in po_status %}<option value="{{ s }}" {{ 'selected' if f.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>Vendor</label>
+      <select name="vendor_id">
+        <option value="">All vendors</option>
+        {% for v in vendors %}<option value="{{ v.id }}" {{ 'selected' if f.get('vendor_id')|string == v.id|string }}>{{ v.name[:30] }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ m.icon('filter') }} Apply</button>
+    <a class="btn btn-sm" href="{{ url_for('procurement.index') }}">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Purchase orders <span class="sub">(<span id="row-count">{{ pos|length }}</span> shown)</span></h3>
+    <span class="sub">Newest first</span>
+  </div>
+  <div class="card-body tight">
+    {% if pos %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th class="sortable">PO no</th><th class="sortable">Vendor</th><th>Description</th><th>Job</th>
+              <th class="sortable">PO date</th><th class="sortable">Delivery</th>
+              <th class="sortable">Status</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for po in pos %}
+          <tr>
+            <td><span class="tag plain">{{ po.po_no }}</span></td>
+            <td class="strong">{{ po.vendor.name if po.vendor else '—' }}<span class="sub">{{ po.vendor.city if po.vendor else '' }}</span></td>
+            <td style="max-width:280px">{{ po.description }}</td>
+            <td>{% if po.project %}<a class="tag plain" href="{{ url_for('projects.detail', pid=po.project_id) }}">{{ po.project.job_no }}</a>{% else %}—{% endif %}</td>
+            <td class="num-mono">{{ po.po_date|date }}</td>
+            <td class="num-mono" style="color:{{ 'var(--red)' if po.delivery_date and po.delivery_date < today and po.status not in ['Received','Cancelled'] else 'inherit' }}">{{ po.delivery_date|date }}</td>
+            <td>{{ m.badge(po.status) }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='editRow("po-modal", {{ {
+                  "id": po.id, "po_no": po.po_no, "vendor_id": po.vendor_id,
+                  "project_id": po.project_id, "description": po.description,
+                  "po_date": po.po_date|date('%Y-%m-%d'),
+                  "delivery_date": po.delivery_date|date('%Y-%m-%d'),
+                  "status": po.status
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {% if current_user.is_admin %}
+                {{ m.delete_form(url_for('procurement.delete_po', pid=po.id), 'Delete PO ' ~ po.po_no ~ '?') }}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No purchase orders', 'Nothing matches these filters.', 'Raise PO', "openModal('po-modal')") }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('po-modal', 'Purchase order', 'Raise a purchase order', 'Edit purchase order') }}
+  <form method="post" action="{{ url_for('procurement.save_po') }}">
+    <input type="hidden" name="id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field"><label>PO number</label><input type="text" name="po_no" class="mono-in" required placeholder="AP/PO/2026/0142"></div>
+        <div class="field">
+          <label>Vendor</label>
+          <select name="vendor_id" required>
+            <option value="">Select vendor…</option>
+            {% for v in vendors %}<option value="{{ v.id }}">{{ v.name }}{{ ' — ' ~ v.city if v.city }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field full"><label>Description</label><input type="text" name="description" placeholder="Supply of SS 316 pipes and fittings as per BOM"></div>
+        <div class="field full">
+          <label>Against job</label>
+          <select name="project_id">
+            <option value="">General / stock</option>
+            {% for p in projects %}<option value="{{ p.id }}">{{ p.job_no }} — {{ p.client_name[:40] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field"><label>PO date</label><input type="date" name="po_date" value="{{ today|date('%Y-%m-%d') }}"></div>
+        <div class="field"><label>Delivery date</label><input type="date" name="delivery_date"></div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">{% for s in po_status %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('po-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save PO</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}

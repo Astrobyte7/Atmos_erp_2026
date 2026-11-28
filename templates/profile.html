@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}My profile{% endblock %}
+{% block crumb %}My profile{% endblock %}
+
+{% block content %}
+<div class="detail-head">
+  <div class="row">
+    <div style="display:flex;gap:16px;align-items:center">
+      <span class="avatar" style="width:54px;height:54px;font-size:19px">{{ user.initials }}</span>
+      <div>
+        <div class="eyebrow">{{ user.designation or 'Employee' }}</div>
+        <h1>{{ user.full_name }}</h1>
+        <div class="meta">
+          <span class="tag">{{ user.username }}</span>
+          <span class="badge {{ 'b-violet' if user.role == 'admin' else ('b-blue' if user.role == 'manager' else 'b-grey') }}">{{ user.role }}</span>
+          {{ m.badge('Active' if user.is_active else 'On Hold') }}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="spec-list">
+    <div class="spec"><span class="k">Employee code</span><span class="v mono">{{ user.emp_code or '—' }}</span></div>
+    <div class="spec"><span class="k">Department</span><span class="v">{{ user.department or '—' }}</span></div>
+    <div class="spec"><span class="k">Location</span><span class="v">{{ user.location or '—' }}</span></div>
+    <div class="spec"><span class="k">Joined</span><span class="v mono">{{ user.date_of_joining|date }}</span></div>
+    <div class="spec"><span class="k">Last sign-in</span><span class="v mono">{{ user.last_login.strftime('%d %b %y, %H:%M') if user.last_login else 'This session' }}</span></div>
+  </div>
+</div>
+
+{% if user.must_change_password %}
+<div class="card" style="margin-bottom:16px;border-left:3px solid var(--amber)">
+  <div class="card-body" style="display:flex;gap:12px;align-items:center">
+    <span style="color:var(--amber)">{{ m.icon('alert-triangle') }}</span>
+    <p style="margin:0;font-size:13px">Your administrator has asked you to set a new password. Please do that below.</p>
+  </div>
+</div>
+{% endif %}
+
+<div class="grid g-2">
+  <div class="card">
+    <div class="card-head"><h3>Contact details</h3></div>
+    <form method="post" action="{{ url_for('auth.profile') }}">
+      <input type="hidden" name="form_type" value="profile">
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="field full"><label>Full name</label><input type="text" name="full_name" value="{{ user.full_name }}" required></div>
+          <div class="field"><label>Email</label><input type="email" name="email" value="{{ user.email or '' }}"></div>
+          <div class="field"><label>Phone</label><input type="text" name="phone" class="mono-in" value="{{ user.phone or '' }}"></div>
+          <div class="field full"><label>Base location</label><input type="text" name="location" value="{{ user.location or '' }}"></div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <span class="sub">Your login ID and access level are set by an administrator.</span>
+        <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Save details</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h3>Change password</h3></div>
+    <form method="post" action="{{ url_for('auth.profile') }}">
+      <input type="hidden" name="form_type" value="password">
+      <div class="card-body">
+        <div class="form-grid">
+          <div class="field full"><label>Current password</label><input type="password" name="current_password" required autocomplete="current-password"></div>
+          <div class="field full">
+            <label>New password</label>
+            <input type="password" name="new_password" required minlength="6" autocomplete="new-password">
+            <span class="hint">At least 6 characters.</span>
+          </div>
+          <div class="field full"><label>Confirm new password</label><input type="password" name="confirm_password" required autocomplete="new-password"></div>
+        </div>
+      </div>
+      <div class="card-foot">
+        <span class="sub">You stay signed in after changing it.</span>
+        <button class="btn btn-primary" type="submit">{{ m.icon('key') }} Change password</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="card-head"><h3>My recent attendance</h3><span class="sub">Last 12 marked days</span></div>
+  <div class="card-body tight">
+    {% if recent %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Date</th><th>Status</th><th>In</th><th>Out</th>
+                   <th class="num">Hours</th><th>Work location</th></tr></thead>
+        <tbody>
+          {% for a in recent %}
+          <tr>
+            <td class="num-mono">{{ a.att_date|date('%a, %d %b %Y') }}</td>
+            <td>{{ m.badge(a.status) }}</td>
+            <td class="num-mono">{{ a.in_time or '—' }}</td>
+            <td class="num-mono">{{ a.out_time or '—' }}</td>
+            <td class="num num-mono">{{ a.hours_worked if a.hours_worked is not none else '—' }}</td>
+            <td>{{ a.work_location or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}{{ m.empty_state('No attendance marked', 'Nothing has been recorded against your account yet.') }}{% endif %}
+  </div>
+</div>
+{% endblock %}

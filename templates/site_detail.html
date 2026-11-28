@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}{{ s.name }}{% endblock %}
+{% block crumb %}<a href="{{ url_for('sites.index') }}">Sites</a> <span class="sep">/</span> {{ s.name[:34] }}{% endblock %}
+
+{% block content %}
+<div class="detail-head">
+  <div class="row">
+    <div>
+      <div class="eyebrow">Site file</div>
+      <h1>{{ s.name }}</h1>
+      <p style="color:var(--muted);font-size:13px">{{ s.current_activity or 'No activity recorded.' }}</p>
+      <div class="meta">
+        {{ m.badge(s.status) }}
+        <span class="badge b-blue">{{ s.location or '—' }}{{ ', ' ~ s.state if s.state }}</span>
+        {% if s.project %}<a class="tag" href="{{ url_for('projects.detail', pid=s.project_id) }}">{{ s.project.job_no }}</a>{% endif %}
+      </div>
+    </div>
+    <div style="text-align:right">
+      <div class="page-actions" style="justify-content:flex-end;margin-bottom:12px">
+        <a class="btn btn-sm" href="{{ url_for('sites.export_dpr', sid=s.id) }}">{{ m.icon('download') }} DPR CSV</a>
+        <button class="btn btn-sm" onclick="openModal('hse-modal')">{{ m.icon('shield') }} Log observation</button>
+        <button class="btn btn-sm btn-primary" onclick="openModal('dpr-modal')">{{ m.icon('plus') }} File DPR</button>
+      </div>
+      <div style="min-width:210px">{{ m.progress(s.progress) }}</div>
+    </div>
+  </div>
+
+  <div class="spec-list">
+    <div class="spec"><span class="k">Site in-charge</span><span class="v">{{ s.incharge.full_name if s.incharge else 'Unassigned' }}</span></div>
+    <div class="spec"><span class="k">Manpower today</span><span class="v mono">{{ s.manpower }}</span></div>
+    <div class="spec"><span class="k">Mobilised</span><span class="v mono">{{ s.mobilised_on|date }}</span></div>
+    <div class="spec"><span class="k">Target completion</span><span class="v mono">{{ s.target_completion|date }}</span></div>
+    <div class="spec"><span class="k">Reports filed</span><span class="v mono">{{ reports|length }}</span></div>
+    <div class="spec"><span class="k">Open safety items</span><span class="v mono">{{ incidents|rejectattr('status','equalto','Closed')|list|length }}</span></div>
+  </div>
+</div>
+
+<div class="grid g-2" style="margin-bottom:16px">
+  <div class="card">
+    <div class="card-head"><h3>Progress trend</h3><span class="sub">Last 14 reports</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="line" data-height="200" data-colour="#4E9A2F"
+           data-chart='{{ trend|tojson }}'></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Manpower deployed</h3><span class="sub">Last 14 reports</span></div>
+    <div class="card-body">
+      <div class="chart-host" data-chart-type="bar" data-height="200" data-colour="#1B4F8F" data-rotate="false"
+           data-chart='{{ manpower_trend|tojson }}'></div>
+    </div>
+  </div>
+</div>
+
+<div class="card" id="dpr" style="margin-bottom:16px">
+  <div class="card-head">
+    <h3>Daily progress reports</h3>
+    <button class="btn btn-sm btn-primary" onclick="openModal('dpr-modal')">{{ m.icon('plus') }} File DPR</button>
+  </div>
+  <div class="card-body tight">
+    {% if reports %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th>Date</th><th class="num">Men</th><th>Weather</th><th>Work done</th>
+              <th>Planned next</th><th>Issues</th><th class="num">Progress</th><th>By</th><th class="row-actions"></th></tr>
+        </thead>
+        <tbody>
+          {% for r in reports %}
+          <tr>
+            <td class="num-mono">{{ r.report_date|date }}</td>
+            <td class="num num-mono">{{ r.manpower }}</td>
+            <td>{{ r.weather }}</td>
+            <td class="strong" style="max-width:280px">{{ r.work_done }}</td>
+            <td class="sub" style="max-width:220px">{{ r.planned_next }}</td>
+            <td class="sub" style="max-width:200px;color:{{ 'var(--red)' if r.issues else 'inherit' }}">{{ r.issues or '—' }}</td>
+            <td class="num num-mono">{{ r.progress }}%</td>
+            <td>{{ r.reporter.full_name.split()[0] if r.reporter else '—' }}</td>
+            <td class="row-actions">
+              <button class="btn btn-sm btn-icon" title="Edit"
+                onclick='openModal("dpr-modal", {{ {
+                  "report_id": r.id, "report_date": r.report_date|date('%Y-%m-%d'),
+                  "manpower": r.manpower, "weather": r.weather, "work_done": r.work_done,
+                  "planned_next": r.planned_next, "issues": r.issues,
+                  "safety_note": r.safety_note, "progress": r.progress
+                }|tojson|forceescape }})'>{{ m.icon('edit') }}</button>
+              {{ m.delete_form(url_for('sites.delete_dpr', rid=r.id), 'Delete the report dated ' ~ (r.report_date|date) ~ '?') }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('No reports filed', 'File a daily progress report to start tracking this site.', 'File DPR', "openModal('dpr-modal')") }}
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <h3>Safety observations at this site</h3>
+    <a class="btn btn-sm" href="{{ url_for('sites.hse') }}">Full HSE register</a>
+  </div>
+  <div class="card-body tight">
+    {% if incidents %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Ref</th><th>Date</th><th>Type</th><th>Severity</th><th>Description</th><th>Corrective action</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for i in incidents %}
+          <tr>
+            <td><span class="tag plain">{{ i.ref_no }}</span></td>
+            <td class="num-mono">{{ i.incident_date|date }}</td>
+            <td>{{ i.incident_type }}</td>
+            <td>{{ m.badge(i.severity) }}</td>
+            <td class="strong" style="max-width:280px">{{ i.description }}</td>
+            <td class="sub" style="max-width:240px">{{ i.corrective_action or '—' }}</td>
+            <td>{{ m.badge(i.status) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ m.empty_state('Clean record', 'No safety observation has been raised at this site.') }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block modals %}
+{{ m.modal_start('dpr-modal', 'Daily progress report', 'File a daily progress report', 'Edit report', 'wide') }}
+  <form method="post" action="{{ url_for('sites.save_dpr', sid=s.id) }}">
+    <input type="hidden" name="report_id">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field"><label>Report date</label><input type="date" name="report_date" value="{{ today|date('%Y-%m-%d') }}"></div>
+        <div class="field"><label>Manpower on site</label><input type="number" name="manpower" class="mono-in" placeholder="0"></div>
+        <div class="field">
+          <label>Weather</label>
+          <select name="weather">
+            {% for w in ['Clear','Hot','Cloudy','Light Rain','Heavy Rain','Windy'] %}<option value="{{ w }}">{{ w }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field"><label>Cumulative progress %</label><input type="number" name="progress" min="0" max="100" class="mono-in"></div>
+        <div class="field full"><label>Work done today</label><textarea name="work_done" rows="2" placeholder="Digester dome plate erection completed up to course 4"></textarea></div>
+        <div class="field full"><label>Planned for tomorrow</label><textarea name="planned_next" rows="2"></textarea></div>
+        <div class="field full"><label>Issues / hold points</label><textarea name="issues" rows="2" placeholder="Leave blank if none"></textarea></div>
+        <div class="field full"><label>Safety note</label><input type="text" name="safety_note" placeholder="Toolbox talk conducted, 18 attendees"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('dpr-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} File report</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+
+{{ m.modal_start('hse-modal', 'Safety observation', 'Log a safety observation', 'Edit observation') }}
+  <form method="post" action="{{ url_for('sites.save_hse') }}">
+    <input type="hidden" name="id">
+    <input type="hidden" name="site_id" value="{{ s.id }}">
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field"><label>Reference</label><input type="text" name="ref_no" class="mono-in" placeholder="Auto-generated if blank"></div>
+        <div class="field"><label>Date</label><input type="date" name="incident_date" value="{{ today|date('%Y-%m-%d') }}"></div>
+        <div class="field">
+          <label>Type</label>
+          <select name="incident_type">{% for t in incident_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select>
+        </div>
+        <div class="field">
+          <label>Severity</label>
+          <select name="severity">{% for sv in ['Low','Medium','High'] %}<option value="{{ sv }}">{{ sv }}</option>{% endfor %}</select>
+        </div>
+        <div class="field full"><label>What happened</label><textarea name="description" rows="2" required></textarea></div>
+        <div class="field full"><label>Corrective action</label><textarea name="corrective_action" rows="2"></textarea></div>
+        <div class="field">
+          <label>Status</label>
+          <select name="status">{% for st in ['Open','Under Review','Closed'] %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" onclick="closeModal('hse-modal')">Cancel</button>
+      <button class="btn btn-primary" type="submit">{{ m.icon('check') }} Record observation</button>
+    </div>
+  </form>
+{{ m.modal_end() }}
+{% endblock %}
